@@ -1,4 +1,17 @@
-import { limitToolResult, normalizeToolArgs, requireToolApproval } from './toolUtils';
+import type { ToolExecution } from '../types/llm.types';
+import { inspectToolCall, limitToolResult, normalizeToolArgs, requireToolApproval } from './toolUtils';
+
+it('bounds the text preview without changing the result that goes to the model', async () => {
+    const execution: ToolExecution = { name: 'query_loki_logs', status: 'pending' };
+    const response = { content: [{ type: 'text', text: 'line\n'.repeat(1_000) }] };
+    const captured = await inspectToolCall({ callTool: async () => response }, {
+        name: execution.name, arguments: { logql: '{job="api"}' },
+    }, execution);
+    expect(captured).toBe(response);
+    expect(JSON.parse(execution.inputPreview ?? '{}')).toEqual({ logql: '{job="api"}' });
+    expect(execution.outputPreview).toHaveLength(4_000);
+    expect(execution.outputPreview).toContain('[Preview truncated]');
+});
 
 describe('requireToolApproval', () => {
     it('does not dispatch a write while approval is pending', async () => {

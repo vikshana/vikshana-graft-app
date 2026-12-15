@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { GrafanaTheme2 } from '@grafana/data';
 import { useStyles2, Icon } from '@grafana/ui';
 import { css } from '@emotion/css';
+import { ToolOutput } from './ToolOutput';
 import type { StepToolExecutions, ToolExecution } from '../../../../types/llm.types';
 
 interface StepToolCallContainerProps {
@@ -28,15 +29,16 @@ const ToolRow: React.FC<{
     onToggle: (index: number) => void;
     styles: ReturnType<typeof getStyles>;
 }> = ({ exec, index, isExpanded, onToggle, styles }) => {
-    const hasError = exec.status === 'error';
+    const hasDetails = Boolean(exec.error || exec.inputPreview || exec.outputPreview);
     return (
         <div className={styles.toolCallContainer}>
-            <div
+            <button type="button"
                 className={styles.toolCallHeader}
-                onClick={() => hasError && onToggle(index)}
-                style={{ cursor: hasError ? 'pointer' : 'default' }}
+                onClick={() => onToggle(index)}
+                disabled={!hasDetails}
+                aria-expanded={hasDetails ? isExpanded : undefined}
             >
-                <div className={styles.toolCallStatus}>
+                <span className={styles.toolCallStatus}>
                     {exec.status === 'pending' && (
                         <Icon name="fa fa-spinner" className={styles.toolCallSpinner} />
                     )}
@@ -46,15 +48,16 @@ const ToolRow: React.FC<{
                     {exec.status === 'error' && (
                         <span className={styles.toolCallError}>✗</span>
                     )}
-                </div>
+                </span>
                 <span className={styles.toolCallName}>{exec.name}</span>
-                {hasError && (
+                {hasDetails && (
                     <Icon name={isExpanded ? 'angle-down' : 'angle-right'} size="sm" />
                 )}
-            </div>
-            {hasError && isExpanded && exec.error && (
+            </button>
+            {hasDetails && isExpanded && (
                 <div className={styles.toolCallErrorDetails}>
                     {exec.error}
+                    <ToolOutput execution={exec} />
                 </div>
             )}
         </div>
@@ -238,6 +241,11 @@ const getStyles = (theme: GrafanaTheme2) => ({
     `,
     toolCallHeader: css`
         display: flex;
+        width: 100%;
+        border: 0;
+        text-align: left;
+        cursor: pointer;
+        &:disabled { cursor: default; }
         align-items: center;
         gap: 8px;
         padding: 6px 10px;

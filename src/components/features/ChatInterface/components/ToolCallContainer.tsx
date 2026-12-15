@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { GrafanaTheme2 } from '@grafana/data';
 import { useStyles2, Icon } from '@grafana/ui';
 import { css } from '@emotion/css';
+import { ToolOutput } from './ToolOutput';
 import { ToolExecution } from '../../../../services/llm';
 
 interface ToolCallContainerProps {
@@ -73,16 +74,17 @@ export const ToolCallContainer: React.FC<ToolCallContainerProps> = ({ toolExecut
         <div className={styles.toolCallsWrapper}>
             {toolExecutions.map((exec, index) => {
                 const isExpanded = expandedItems.has(index);
-                const hasError = exec.status === 'error';
+                const hasDetails = Boolean(exec.error || exec.inputPreview || exec.outputPreview);
 
                 return (
                     <div key={index} className={styles.toolCallContainer}>
-                        <div
+                        <button type="button"
                             className={styles.toolCallHeader}
-                            onClick={() => hasError && toggleExpand(index)}
-                            style={{ cursor: hasError ? 'pointer' : 'default' }}
+                            onClick={() => toggleExpand(index)}
+                            disabled={!hasDetails}
+                            aria-expanded={hasDetails ? isExpanded : undefined}
                         >
-                            <div className={styles.toolCallStatus}>
+                            <span className={styles.toolCallStatus}>
                                 {exec.status === 'pending' && (
                                     <Icon name="fa fa-spinner" className={styles.toolCallSpinner} />
                                 )}
@@ -92,15 +94,16 @@ export const ToolCallContainer: React.FC<ToolCallContainerProps> = ({ toolExecut
                                 {exec.status === 'error' && (
                                     <span className={styles.toolCallError}>✗</span>
                                 )}
-                            </div>
+                            </span>
                             <span className={styles.toolCallName}>{exec.name}</span>
-                            {hasError && (
+                            {hasDetails && (
                                 <Icon name={isExpanded ? 'angle-down' : 'angle-right'} size="sm" />
                             )}
-                        </div>
-                        {hasError && isExpanded && exec.error && (
+                        </button>
+                        {hasDetails && isExpanded && (
                             <div className={styles.toolCallErrorDetails}>
                                 {exec.error}
+                                <ToolOutput execution={exec} />
                             </div>
                         )}
                     </div>

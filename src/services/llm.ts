@@ -3,7 +3,7 @@ import { createModelChat } from './modelChat';
 
 // Import types from centralized location
 import type { Message, ToolExecution } from '../types/llm.types';
-import { limitToolResult, normalizeToolArgs } from './toolUtils';
+import { inspectToolCall, limitToolResult, normalizeToolArgs } from './toolUtils';
 
 // Re-export types for backward compatibility
 export type { ToolExecution };
@@ -156,10 +156,10 @@ export const llmService = {
                             }
 
                             const args = normalizeToolArgs(JSON.parse(toolCall.function.arguments));
-                            const result = await mcpClient.callTool({
+                            const result = await inspectToolCall(mcpClient, {
                                 name: toolCall.function.name,
                                 arguments: args,
-                            });
+                            }, toolExecutions[toolExecutions.length - 1]);
 
                             llmMessages.push({
                                 role: 'tool',

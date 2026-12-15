@@ -1,8 +1,41 @@
+import type { ToolExecution } from '../types/llm.types';
 import { isReadOnlyTool } from './toolFilter';
 
 interface ToolRequest {
   name: string;
   arguments?: Record<string, unknown>;
+}
+
+const TOOL_PREVIEW_LIMIT = 4_000;
+
+function preview(text: string): string {
+  const notice = '\n[Preview truncated]';
+  return text.length > TOOL_PREVIEW_LIMIT ? text.slice(0, TOOL_PREVIEW_LIMIT - notice.length) + notice : text;
+}
+
+function formatTextResult(text: string): string {
+  if (text.length <= TOOL_PREVIEW_LIMIT) {
+    try {
+      return JSON.stringify(JSON.parse(text), null, 2);
+    } catch { /* Plain text result. */ }
+  }
+  return text;
+}
+
+export async function inspectToolCall<T extends { content?: unknown }>(
+  client: { callTool: (request: ToolRequest) => Promise<T> },
+  request: ToolRequest,
+  execution: ToolExecution,
+): Promise<T> {
+  execution.inputPreview = preview(JSON.stringify(request.arguments ?? {}, null, 2));
+  const result = await client.callTool(request);
+  const blocks = Array.isArray(result.content) ? result.content : [];
+  const text = blocks
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => formatTextResult(block.text))
+    .join('\n\n');
+  execution.outputPreview = text ? preview(text) : 'No text result.';
+  return result;
 }
 
 function describeChange({ name, arguments: args }: ToolRequest): string {

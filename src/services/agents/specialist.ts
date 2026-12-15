@@ -7,7 +7,7 @@ import {
     PanelThreshold,
 } from './types';
 import { TOOL_CATEGORIES } from '../toolFilter';
-import { limitToolResult, normalizeToolArgs } from '../toolUtils';
+import { inspectToolCall, limitToolResult, normalizeToolArgs } from '../toolUtils';
 
 const SETTINGS_PATH = '/plugins/vikshana-graft-app';
 
@@ -430,7 +430,7 @@ If a tool returns an error, explain what failed briefly and continue if possible
                         throw new Error('Tool is not available for this step');
                     }
                     const args = normalizeToolArgs(JSON.parse(toolCall.function.arguments));
-                    const result = await mcpClient.callTool({ name: toolCall.function.name, arguments: args });
+                    const result = await inspectToolCall(mcpClient, { name: toolCall.function.name, arguments: args }, toolExecutions[toolExecutions.length - 1]);
                     rawResult = JSON.stringify(result.content ?? null);
 
                     llmMessages.push({

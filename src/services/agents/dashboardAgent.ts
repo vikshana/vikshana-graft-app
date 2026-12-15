@@ -6,7 +6,7 @@ import type {
     PanelThreshold,
 } from './types';
 import { TOOL_CATEGORIES } from '../toolFilter';
-import { normalizeToolArgs } from '../toolUtils';
+import { inspectToolCall, normalizeToolArgs } from '../toolUtils';
 import { createModelChat } from '../modelChat';
 import { enrichDataFindings } from './dashboardEnrichment';
 
@@ -1100,7 +1100,7 @@ async function callTool(
     toolExecutions.push({ name, status: 'pending' });
     onUpdate(toolExecutions.map(t => ({ ...t })));
     try {
-        const result = await mcpClient.callTool({ name, arguments: args });
+        const result = await inspectToolCall(mcpClient, { name, arguments: args }, toolExecutions[toolExecutions.length - 1]);
         const rawResult = JSON.stringify(result.content);
         const idx = findLastIndex(toolExecutions, t => t.name === name && t.status === 'pending');
         if (idx !== -1) { toolExecutions[idx].status = 'success'; }
@@ -1185,7 +1185,7 @@ async function runAgentLoop(
             try {
                 if (!mcpClient) { throw new Error('MCP client not available'); }
                 const args = normalizeToolArgs(JSON.parse(toolCall.function.arguments));
-                const result = await mcpClient.callTool({ name: toolCall.function.name, arguments: args });
+                const result = await inspectToolCall(mcpClient, { name: toolCall.function.name, arguments: args }, toolExecutions[toolExecutions.length - 1]);
                 rawResult = JSON.stringify(result.content);
 
                 // UID extraction from update_dashboard

@@ -6,6 +6,24 @@ describe('ChatHistoryService', () => {
         localStorage.clear();
     });
 
+    it('saves tool status but not tool previews in either trace layout', () => {
+        const execution = {
+            name: 'query_loki_logs', status: 'success' as const,
+            inputPreview: 'private query', outputPreview: 'private output',
+        };
+        const session = chatHistoryService.saveSession([{
+            role: 'assistant', content: 'Summary', toolExecutions: [execution],
+            stepToolExecutions: [{
+                stepId: 'step-1', stepDescription: 'Query logs', status: 'done', toolExecutions: [execution],
+            }],
+        }]);
+        const message = chatHistoryService.getSession(session.id)?.messages[0];
+        const expected = [{ name: 'query_loki_logs', status: 'success' }];
+        expect(message?.toolExecutions).toEqual(expected);
+        expect(message?.stepToolExecutions?.[0].toolExecutions).toEqual(expected);
+        expect(execution.outputPreview).toBe('private output');
+    });
+
     describe('Pinning', () => {
         it('should pin a session', () => {
             const session: ChatSession = {
