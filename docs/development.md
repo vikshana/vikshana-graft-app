@@ -58,6 +58,21 @@ rm -v ./dist/gpx_* && mage -v build:linuxARM64 && docker compose up --build --fo
 
 > **Note**: Use `build:linux` instead of `build:linuxARM64` on Intel/AMD systems.
 
+### Assistant test stack
+
+The stack binds host ports to loopback. Grafana listens at `http://127.0.0.1:3000` and uses anonymous admin access for local testing.
+
+From the repository root, build the frontend. On Apple Silicon, build the Linux ARM64 plugin binary second. On Intel or AMD, use `GOARCH=amd64` and name the binary `gpx_graft_linux_amd64`.
+
+```bash
+npm run build
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o dist/gpx_graft_linux_arm64 ./pkg
+```
+
+Start Grafana 13.0.2 with `npm run server`. To test Grafana 12.4.3 instead, run `GRAFANA_VERSION=12.4.3 npm run server`.
+
+In Grafana, search for `VictoriaMetrics`. Make sure that the search returns `VictoriaMetrics Overview` and `VictoriaMetrics Capacity`. `Platform Health` is a comparison dashboard. The fixtures use local Prometheus data. They do not require a VictoriaMetrics instance or a model credential.
+
 ## Testing
 
 ```bash

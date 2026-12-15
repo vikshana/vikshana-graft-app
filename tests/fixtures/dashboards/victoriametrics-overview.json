@@ -1,0 +1,41 @@
+{
+  "uid": "victoriametrics-overview",
+  "title": "VictoriaMetrics Overview",
+  "tags": [
+    "victoriametrics",
+    "assistant-fixture"
+  ],
+  "schemaVersion": 38,
+  "version": 1,
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Prometheus scrape health",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-otel-lgtm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-otel-lgtm"
+          },
+          "expr": "up"
+        }
+      ]
+    }
+  ]
+}
