@@ -19,7 +19,7 @@ var responsesClient = &http.Client{
 }
 
 func (a *App) handleResponses(w http.ResponseWriter, r *http.Request) {
-	forwardResponses(w, r, responsesClient, os.Getenv("GRAFT_RESPONSES_URL"))
+	forwardResponses(w, r, responsesClient, os.Getenv("GF_PLUGIN_RESPONSES_URL"))
 }
 
 func forwardResponses(w http.ResponseWriter, r *http.Request, client *http.Client, endpoint string) {

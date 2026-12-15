@@ -81,6 +81,16 @@ In Grafana, search for `VictoriaMetrics`. Make sure that the search returns `Vic
 
 To add recent checkout and catalog logs, run `python3 tests/fixtures/seed-logs.py`. Run this again when the logs fall outside the test time range. In Grafana Explore, select `Loki (OTEL-LGTM)`. Run `{service_name="fixture-checkout"} |= "ERROR"` over the last hour. The result includes a payment provider timeout with status `504`.
 
+### Test native Luna Responses
+
+The native tool loops need an adapter that exposes `POST /responses` on the Grafana network. Keep the provider credential in the adapter. Graft does not need it.
+
+Set `nativeResponses: true` in the Graft app entry under `jsonData` in `provisioning/plugins/apps.yaml`. Set `GRAFT_RESPONSES_URL` to the adapter endpoint before you start Compose. For the local Luna adapter, use `http://graft-luna:8081/responses`.
+
+Keep Grafana LLM configured for Luna. The planner and synthesizer still use that plugin. Graft uses Responses for the tool loops and requests encrypted reasoning state from Luna. It sends back that state only if Luna returns it.
+
+Try one read-only evaluation prompt from `docs/assistant-evaluation.md` before you run more. A chat can make multiple model requests. To return to the existing transport, set `nativeResponses: false` and restart Grafana.
+
 ## Testing
 
 ```bash

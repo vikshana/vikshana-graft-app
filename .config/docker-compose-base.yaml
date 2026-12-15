@@ -19,6 +19,7 @@ services:
     cap_add:
       - SYS_PTRACE
     volumes:
+      - ./grafana.ini:/etc/grafana/grafana.ini:ro
       - ../dist:/var/lib/grafana/plugins/vikshana-graft-app
       - ../provisioning:/etc/grafana/provisioning
       - ../tests/fixtures/dashboards:/var/lib/grafana/fixture-dashboards:ro
@@ -26,6 +27,7 @@ services:
 
     environment:
       NODE_ENV: development
+      GRAFT_RESPONSES_URL: "${GRAFT_RESPONSES_URL:-}"
       GF_SERVER_HTTP_PORT: "${GRAFANA_PORT:-3000}"
       GF_SERVER_ROOT_URL: "http://127.0.0.1:${GRAFANA_PORT:-3000}/"
       GF_LOG_FILTERS: plugin.vikshana-graft-app:debug
