@@ -306,6 +306,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [toolApproval, setToolApproval] = useState<{ message: string; decide: (approved: boolean) => void }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [isListening, setIsListening] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState<string | undefined>();
@@ -317,6 +318,8 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
   const processedPromptRef = useRef<string | null>(null);
   const thinkingStartTimeRef = useRef<number | null>(null);
   // Tracks the latest messages array without creating a render dependency.
@@ -705,7 +708,26 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
 
       // Route through the multi-agent orchestrator when MCP tools are available;
       // fall back to the single-agent loop otherwise.
-      const chatTools = mcpClient ? requireToolApproval(mcpClient, message => window.confirm(message)) : null;
+      let reviewOpen = false;
+      const chatTools = mcpClient ? requireToolApproval(mcpClient, async message => {
+        const { signal } = controller;
+        if (signal.aborted || reviewOpen) {
+          return false;
+        }
+        reviewOpen = true;
+        const approved = await new Promise<boolean>(resolve => {
+          const cancel = () => decide(false);
+          const decide = (decision: boolean) => {
+            signal.removeEventListener('abort', cancel);
+            setToolApproval(current => current?.decide === decide ? undefined : current);
+            resolve(decision);
+          };
+          signal.addEventListener('abort', cancel, { once: true });
+          setToolApproval({ message, decide });
+        });
+        reviewOpen = false;
+        return approved && !signal.aborted;
+      }) : null;
       if (chatTools && mcpTools.length > 0) {
         await runOrchestration(
           truncatedMessages,
@@ -1422,6 +1444,15 @@ ${input} `
                 <a href="/plugins/grafana-llm-app" style={{ textDecoration: 'underline' }}>
                   LLM plugin configuration
                 </a>.
+              </Alert>
+            )}
+            {toolApproval && (
+              <Alert title="Review Grafana change" severity="warning">
+                <p style={{ whiteSpace: 'pre-wrap' }}>{toolApproval.message}</p>
+                <div style={{ display: 'flex', gap: theme.spacing(1) }}>
+                  <Button variant="primary" onClick={() => toolApproval.decide(true)}>Allow change</Button>
+                  <Button variant="secondary" onClick={() => toolApproval.decide(false)}>Decline</Button>
+                </div>
               </Alert>
             )}
             {selectedFiles.length > 0 && (

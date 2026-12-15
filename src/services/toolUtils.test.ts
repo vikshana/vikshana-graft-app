@@ -1,6 +1,18 @@
 import { limitToolResult, normalizeToolArgs, requireToolApproval } from './toolUtils';
 
 describe('requireToolApproval', () => {
+    it('does not dispatch a write while approval is pending', async () => {
+        const calls: string[] = [];
+        let approve!: (decision: boolean) => void;
+        const decision = new Promise<boolean>(resolve => { approve = resolve; });
+        const guarded = requireToolApproval({ callTool: async request => calls.push(request.name) }, () => decision);
+        const result = guarded.callTool({ name: 'update_dashboard' });
+
+        expect(calls).toEqual([]);
+        approve(true);
+        await result;
+        expect(calls).toEqual(['update_dashboard']);
+    });
     it('never sends a denied dashboard write and does not prompt again for that turn', async () => {
         const events: string[] = [];
         const guarded = requireToolApproval({ callTool: async request => events.push(request.name) }, message => {

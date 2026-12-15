@@ -19,13 +19,14 @@ function describeChange({ name, arguments: args }: ToolRequest): string {
 
 export function requireToolApproval<T>(
   client: { callTool: (request: ToolRequest) => Promise<T> },
-  confirm: (message: string) => boolean,
+  confirm: (message: string) => boolean | Promise<boolean>,
 ): typeof client {
   let declined = false;
   return {
     async callTool(request) {
       if (!isReadOnlyTool(request.name)) {
-        if (declined || !confirm(describeChange(request))) {
+        const approved = !declined && await confirm(describeChange(request));
+        if (!approved || declined) {
           declined = true;
           throw new Error('Grafana tool change was declined');
         }
