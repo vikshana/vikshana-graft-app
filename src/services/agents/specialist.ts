@@ -6,7 +6,7 @@ import {
     PanelThreshold,
 } from './types';
 import { TOOL_CATEGORIES } from '../toolFilter';
-import { normalizeToolArgs } from '../toolUtils';
+import { limitToolResult, normalizeToolArgs } from '../toolUtils';
 
 const SETTINGS_PATH = '/plugins/vikshana-graft-app';
 
@@ -16,26 +16,6 @@ function findLastIndex<T>(arr: T[], predicate: (item: T) => boolean): number {
         if (predicate(arr[i])) { return i; }
     }
     return -1;
-}
-
-/**
- * Tools whose results must be preserved verbatim and never compressed.
- * These tools produce structured data that is passed directly as input
- * to the next tool call (e.g. get_dashboard_by_uid → update_dashboard).
- */
-const NO_COMPRESS_TOOLS = new Set([
-    'get_dashboard_by_uid',
-    'get_dashboard_panel_queries',
-    'get_dashboard_property',
-    'get_dashboard_summary',
-]);
-
-function compressToolResult(toolName: string, rawContent: string): string {
-    if (NO_COMPRESS_TOOLS.has(toolName)) {
-        return rawContent;
-    }
-    const preview = rawContent.length > 300 ? rawContent.slice(0, 300) + '...' : rawContent;
-    return `[${toolName} result processed — summary: ${preview}]`;
 }
 
 function scopeTools(allTools: any[], categories: string[]): any[] {
@@ -448,11 +428,11 @@ If a tool returns an error, explain what failed briefly and continue if possible
                     }
                     const args = normalizeToolArgs(JSON.parse(toolCall.function.arguments));
                     const result = await mcpClient.callTool({ name: toolCall.function.name, arguments: args });
-                    rawResult = JSON.stringify(result.content);
+                    rawResult = JSON.stringify(result.content ?? null);
 
                     llmMessages.push({
                         role: 'tool',
-                        content: rawResult,
+                        content: limitToolResult(rawResult),
                         tool_call_id: toolCall.id,
                     });
 
@@ -482,7 +462,7 @@ If a tool returns an error, explain what failed briefly and continue if possible
                     rawResult = `Error: ${err.message}`;
                     llmMessages.push({
                         role: 'tool',
-                        content: rawResult,
+                        content: limitToolResult(rawResult),
                         tool_call_id: toolCall.id,
                     });
 
@@ -497,21 +477,6 @@ If a tool returns an error, explain what failed briefly and continue if possible
                 }
 
                 onUpdate(step.id, toolExecutions.map(t => ({ ...t })));
-            }
-
-            // Compress prior tool results before the next LLM call
-            for (const toolCall of toolCalls) {
-                const msgIdx = findLastIndex(
-                    llmMessages,
-                    (m: any) => m.role === 'tool' && m.tool_call_id === toolCall.id
-                );
-                if (msgIdx !== -1) {
-                    const originalContent = llmMessages[msgIdx].content;
-                    llmMessages[msgIdx] = {
-                        ...llmMessages[msgIdx],
-                        content: compressToolResult(toolCall.function.name, originalContent),
-                    };
-                }
             }
 
             if (signal.aborted) {

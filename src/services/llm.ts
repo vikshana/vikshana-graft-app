@@ -2,21 +2,13 @@ import { llm } from '@grafana/llm';
 
 // Import types from centralized location
 import type { Message, ToolExecution } from '../types/llm.types';
-import { normalizeToolArgs } from './toolUtils';
+import { limitToolResult, normalizeToolArgs } from './toolUtils';
 
 // Re-export types for backward compatibility
 export type { ToolExecution };
 
 const SETTINGS_PATH = '/plugins/vikshana-graft-app';
 const DEFAULT_MAX_ITERATIONS = 10;
-
-/** findLastIndex polyfill — Array.prototype.findLastIndex requires ES2023 */
-function findLastIndex<T>(arr: T[], predicate: (item: T) => boolean): number {
-    for (let i = arr.length - 1; i >= 0; i--) {
-        if (predicate(arr[i])) { return i; }
-    }
-    return -1;
-}
 
 export const llmService = {
     async chat(
@@ -166,10 +158,9 @@ export const llmService = {
                                 arguments: args,
                             });
 
-                            // Store the full result — no truncation
                             llmMessages.push({
                                 role: 'tool',
-                                content: JSON.stringify(result.content),
+                                content: limitToolResult(JSON.stringify(result.content ?? null)),
                                 tool_call_id: toolCall.id,
                             });
 
@@ -198,31 +189,6 @@ export const llmService = {
                                 toolExecutions[toolExecIndex].error = error.message;
                             }
                             onUpdate(fullContent, toolExecutions);
-                        }
-                    }
-
-                    // Compress prior tool results before the next LLM call to manage
-                    // context window growth. Dashboard-related tools whose results must
-                    // be passed verbatim to the next call (e.g. get_dashboard_by_uid →
-                    // update_dashboard) are excluded from compression.
-                    const NO_COMPRESS = new Set([
-                        'get_dashboard_by_uid',
-                        'get_dashboard_panel_queries',
-                        'get_dashboard_property',
-                        'get_dashboard_summary',
-                        'update_dashboard',
-                    ]);
-                    for (const toolCall of toolCalls) {
-                        if (NO_COMPRESS.has(toolCall.function.name)) { continue; }
-                        const msgIdx = findLastIndex(
-                            llmMessages,
-                            (m: llm.Message) => (m as any).tool_call_id === toolCall.id
-                        );
-                        if (msgIdx !== -1) {
-                            const original = (llmMessages[msgIdx] as any).content as string;
-                            const preview = original.length > 200 ? original.slice(0, 200) + '...' : original;
-                            (llmMessages[msgIdx] as any).content =
-                                `[${toolCall.function.name} result processed — summary: ${preview}]`;
                         }
                     }
 

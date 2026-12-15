@@ -1,3 +1,13 @@
+const TOOL_RESULT_CHAR_LIMIT = 16_000;
+
+export function limitToolResult(result: string): string {
+  if (result.length <= TOOL_RESULT_CHAR_LIMIT) {
+    return result;
+  }
+  const notice = '\n[Tool result truncated. Ask for a narrower query if you need more data.]';
+  return result.slice(0, TOOL_RESULT_CHAR_LIMIT - notice.length) + notice;
+}
+
 /**
  * Normalizes tool call arguments returned by the LLM.
  *

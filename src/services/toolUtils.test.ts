@@ -1,4 +1,13 @@
-import { normalizeToolArgs } from './toolUtils';
+import { limitToolResult, normalizeToolArgs } from './toolUtils';
+
+it('bounds large tool results and identifies omitted content', () => {
+    const result = 'x'.repeat(32_000);
+    const bounded = limitToolResult(result);
+
+    expect(bounded.length).toBeLessThanOrEqual(16_000);
+    expect(bounded.startsWith('x'.repeat(1000))).toBe(true);
+    expect(bounded).toContain('Ask for a narrower query');
+});
 
 describe('normalizeToolArgs', () => {
     it('leaves primitive values unchanged', () => {
