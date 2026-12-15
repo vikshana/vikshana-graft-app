@@ -20,6 +20,8 @@ export interface PlanStep {
  * Structured plan produced by the Planner agent.
  */
 export interface AgentPlan {
+    /** Whether the request reads Grafana data or changes a dashboard. */
+    intent: 'read' | 'build';
     /**
      * 'simple' → single-agent fallback (existing llmService.chat loop).
      * 'complex' → full multi-agent pipeline.

@@ -584,6 +584,8 @@ describe('runSpecialist', () => {
 
 describe('extractQueryMeta — presentation metadata in parseDataFindings', () => {
     // Re-use the module-level mockChatCompletions (declared at the top of the file)
+    const lokiTools = [{ type: 'function', function: { name: 'query_loki_logs' } }];
+    const prometheusTools = [{ type: 'function', function: { name: 'query_prometheus' } }];
     let mockMcpClientLoki: { callTool: jest.Mock };
     const onUpdate = jest.fn();
 
@@ -637,7 +639,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makeStep({ toolCategories: ['loki'] }), 'query', '', [], mockMcpClientLoki as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makeStep({ toolCategories: ['loki'] }), 'query', '', lokiTools, mockMcpClientLoki as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.loki?.validatedQueries[0].suggestedViz).toBe('timeseries');
         expect(result.dataFindings?.loki?.validatedQueries[0].unit).toBe('reqps');
     });
@@ -662,7 +664,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makePromStep(), 'query', '', [], promMcp as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makePromStep(), 'query', '', prometheusTools, promMcp as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.prometheus?.validatedQueries[0].suggestedViz).toBeUndefined();
         expect(result.dataFindings?.prometheus?.validatedQueries[0].unit).toBe('reqps');
     });
@@ -686,7 +688,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makePromStep(), 'query', '', [], promMcp as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makePromStep(), 'query', '', prometheusTools, promMcp as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.prometheus?.validatedQueries[0].metricType).toBeUndefined();
     });
 
@@ -711,7 +713,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makePromStep(), 'query', '', [], promMcp as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makePromStep(), 'query', '', prometheusTools, promMcp as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.prometheus?.validatedQueries[0].thresholds).toEqual(thresholds);
     });
 
@@ -734,7 +736,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makePromStep(), 'query', '', [], promMcp as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makePromStep(), 'query', '', prometheusTools, promMcp as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.prometheus?.validatedQueries[0].thresholds).toBeUndefined();
     });
 });

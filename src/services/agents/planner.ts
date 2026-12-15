@@ -12,6 +12,11 @@ Available tool categories and what they do:
 - dashboards: Build or edit Grafana dashboards using pre-validated queries supplied by loki/prometheus steps. Always depends on data steps when building from queried data.
 - datasources: List and look up Grafana datasources.
 
+Intent rules:
+- "read": find, search, list, inspect, or explain existing Grafana data. Do not select write tools.
+- "build": create or modify a dashboard.
+- A request to find or inspect dashboards is "read", not "build".
+
 Rules for determining complexity:
 - "simple": the request can be answered with a SINGLE tool category and at most 2 tool calls total
   (e.g. "show me CPU usage", "what Loki labels are available?")
@@ -32,6 +37,7 @@ For "complex" plans, model the dependency graph precisely in dependsOn.
 
 Response schema (strict):
 {
+  "intent": "read" | "build",
   "complexity": "simple" | "complex",
   "reasoning": "<one sentence explaining the plan>",
   "steps": [
@@ -46,7 +52,7 @@ Response schema (strict):
 
 /**
  * Calls the LLM (BASE model) to decompose the user's request into a structured plan.
- * Falls back to a single-step simple plan if the model returns invalid JSON.
+ * Rejects invalid plans before any tools can run.
  *
  * @param conversationDigest Optional summary of recent turns. Lets the planner
  *   resolve references like "it"/"the logs" to the right datasource so follow-up
@@ -100,24 +106,13 @@ ${context ? `Current Grafana context:\n${context}` : ''}`;
         const plan = JSON.parse(cleaned) as AgentPlan;
 
         // Validate required fields
-        if (!plan.complexity || !Array.isArray(plan.steps) || plan.steps.length === 0) {
+        if ((plan.intent !== 'read' && plan.intent !== 'build') ||
+            !plan.complexity || !Array.isArray(plan.steps) || plan.steps.length === 0) {
             throw new Error('Invalid plan structure');
         }
 
         return plan;
     } catch {
-        // Graceful fallback: treat as simple single-agent request
-        return {
-            complexity: 'simple',
-            reasoning: 'Could not parse a structured plan — falling back to direct response.',
-            steps: [
-                {
-                    id: 'step_1',
-                    description: userMessage,
-                    toolCategories: enabledCategories.slice(0, 1),
-                    dependsOn: [],
-                },
-            ],
-        };
+        throw new Error('Could not create a valid plan. Please try again.');
     }
 }

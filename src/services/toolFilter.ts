@@ -40,6 +40,13 @@ export const TOOL_CATEGORIES: Record<keyof ToolsConfig, string[]> = {
     ],
 };
 
+const WRITE_TOOL_NAMES = new Set(['update_dashboard', 'create_folder']);
+const READ_TOOL_NAMES = new Set(Object.values(TOOL_CATEGORIES).flat().filter(name => !WRITE_TOOL_NAMES.has(name)));
+
+export function filterReadOnlyTools(tools: any[]): any[] {
+    return tools.filter(tool => READ_TOOL_NAMES.has(tool.function?.name));
+}
+
 // Note: TOOL_TO_CATEGORY reverse lookup removed — filterTools now scans all
 // config keys directly, supporting both fixed and dynamic discovered categories.
 

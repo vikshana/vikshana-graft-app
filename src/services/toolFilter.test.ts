@@ -1,4 +1,4 @@
-import { filterTools, getDefaultToolsConfig, TOOL_CATEGORIES } from './toolFilter';
+import { filterReadOnlyTools, filterTools, getDefaultToolsConfig, TOOL_CATEGORIES } from './toolFilter';
 import type { ToolsConfig } from '../types/settings.types';
 
 // Helper: build an OpenAI-format tool object
@@ -127,6 +127,23 @@ describe('filterTools', () => {
             expect(result).toHaveLength(1);
             expect(result[0].function.name).toBe('query_loki_logs');
         });
+    });
+});
+
+describe('filterReadOnlyTools', () => {
+    it('removes dashboard writes and keeps dashboard reads', () => {
+        const tools = [
+            tool('search_dashboards'),
+            tool('get_dashboard_summary'),
+            tool('update_dashboard'),
+            tool('create_folder'),
+            tool('delete_dashboard'),
+        ];
+
+        expect(filterReadOnlyTools(tools).map(t => t.function.name)).toEqual([
+            'search_dashboards',
+            'get_dashboard_summary',
+        ]);
     });
 });
 

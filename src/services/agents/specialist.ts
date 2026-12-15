@@ -379,6 +379,7 @@ export async function runSpecialist(
     onUpdate: (stepId: string, toolExecutions: ToolExecution[]) => void
 ): Promise<SpecialistResult> {
     const scopedTools = scopeTools(allTools, step.toolCategories);
+    const allowedTools = new Set(scopedTools.map(tool => tool.function?.name));
     const dataOutputNote = buildDataOutputNote(step.toolCategories);
 
     const systemPrompt = `You are a specialist agent inside Graft, an AI assistant for Grafana.
@@ -441,6 +442,9 @@ If a tool returns an error, explain what failed briefly and continue if possible
                 try {
                     if (!mcpClient) {
                         throw new Error('MCP client not available');
+                    }
+                    if (!allowedTools.has(toolCall.function.name)) {
+                        throw new Error('Tool is not available for this step');
                     }
                     const args = normalizeToolArgs(JSON.parse(toolCall.function.arguments));
                     const result = await mcpClient.callTool({ name: toolCall.function.name, arguments: args });

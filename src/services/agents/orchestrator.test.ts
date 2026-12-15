@@ -34,12 +34,14 @@ const mockLlmServiceChat = (llmServiceModule.llmService as any).chat as jest.Moc
 const userMsg: Message = { role: 'user', content: 'build a dashboard' };
 
 const simplePlan: AgentPlan = {
+    intent: 'read',
     complexity: 'simple',
     reasoning: 'Single query.',
     steps: [{ id: 'step_1', description: 'Query metrics', toolCategories: ['prometheus'], dependsOn: [] }],
 };
 
 const complexPlan: AgentPlan = {
+    intent: 'build',
     complexity: 'complex',
     reasoning: 'Needs data then dashboard.',
     steps: [
@@ -80,6 +82,29 @@ describe('runOrchestration', () => {
             expect(mockRunSpecialist).not.toHaveBeenCalled();
             expect(mockRunSynthesiser).not.toHaveBeenCalled();
             expect(result).toBe('Simple response.');
+        });
+
+        it('keeps dashboard searches on the read-only tool path', async () => {
+            mockRunPlanner.mockResolvedValue({
+                intent: 'read',
+                complexity: 'simple',
+                reasoning: 'Search existing dashboards.',
+                steps: [{ id: 'step_1', description: 'Search dashboards', toolCategories: ['dashboards'], dependsOn: [] }],
+            });
+            const tools = [
+                { type: 'function', function: { name: 'search_dashboards' } },
+                { type: 'function', function: { name: 'update_dashboard' } },
+                { type: 'function', function: { name: 'create_folder' } },
+            ];
+
+            await runOrchestration(
+                [userMsg], '', tools, {}, 'standard', 10,
+                new AbortController().signal, undefined, onUpdate
+            );
+
+            expect(mockRunDashboardAgent).not.toHaveBeenCalled();
+            expect(mockRunSpecialist).not.toHaveBeenCalled();
+            expect(mockLlmServiceChat.mock.calls[0][6].map((tool: any) => tool.function.name)).toEqual(['search_dashboards']);
         });
 
         it('emits plan update before delegating', async () => {
@@ -292,6 +317,7 @@ describe('runOrchestration', () => {
 
         it('emits step_start and step_done updates for each step', async () => {
             mockRunPlanner.mockResolvedValue({
+                intent: 'build',
                 complexity: 'complex',
                 reasoning: 'test',
                 steps: [{ id: 'step_1', description: 'Fetch', toolCategories: ['prometheus'], dependsOn: [] }],
@@ -309,6 +335,7 @@ describe('runOrchestration', () => {
 
         it('step_done carries error from a failed step so the UI can display it', async () => {
             mockRunPlanner.mockResolvedValue({
+                intent: 'build',
                 complexity: 'complex',
                 reasoning: 'test',
                 steps: [{ id: 'step_1', description: 'Fetch', toolCategories: ['loki'], dependsOn: [] }],
@@ -332,6 +359,7 @@ describe('runOrchestration', () => {
 
         it('emits final update with synthesiser content', async () => {
             mockRunPlanner.mockResolvedValue({
+                intent: 'build',
                 complexity: 'complex',
                 reasoning: 'test',
                 steps: [{ id: 'step_1', description: 'Fetch', toolCategories: ['prometheus'], dependsOn: [] }],
@@ -351,6 +379,7 @@ describe('runOrchestration', () => {
 
         it('continues when one specialist fails (does not throw)', async () => {
             mockRunPlanner.mockResolvedValue({
+                intent: 'build',
                 complexity: 'complex',
                 reasoning: 'test',
                 steps: [
@@ -411,6 +440,7 @@ describe('sanitisePlan (Fix 1: code-enforced plan gate)', () => {
 
     it('returns plan unchanged when no steps mix loki and dashboards', () => {
         const plan = {
+            intent: 'build' as const,
             complexity: 'complex' as const,
             reasoning: 'test',
             steps: [
@@ -425,6 +455,7 @@ describe('sanitisePlan (Fix 1: code-enforced plan gate)', () => {
 
     it('splits a mixed ["loki", "dashboards"] step into two', () => {
         const plan = {
+            intent: 'build' as const,
             complexity: 'complex' as const,
             reasoning: 'test',
             steps: [makeStep('step_1', ['loki', 'dashboards'])],
@@ -443,6 +474,7 @@ describe('sanitisePlan (Fix 1: code-enforced plan gate)', () => {
 
     it('preserves original dependsOn on the data step after split', () => {
         const plan = {
+            intent: 'build' as const,
             complexity: 'complex' as const,
             reasoning: 'test',
             steps: [
@@ -463,6 +495,7 @@ describe('sanitisePlan (Fix 1: code-enforced plan gate)', () => {
 
     it('forces complexity to complex after splitting a simple plan', () => {
         const plan = {
+            intent: 'build' as const,
             complexity: 'simple' as const,
             reasoning: 'test',
             steps: [makeStep('step_1', ['loki', 'dashboards'])],
@@ -473,6 +506,7 @@ describe('sanitisePlan (Fix 1: code-enforced plan gate)', () => {
 
     it('handles multiple mixed steps in the same plan', () => {
         const plan = {
+            intent: 'build' as const,
             complexity: 'complex' as const,
             reasoning: 'test',
             steps: [
@@ -490,6 +524,7 @@ describe('sanitisePlan (Fix 1: code-enforced plan gate)', () => {
     it('sanitised plan is executed correctly through runOrchestration', async () => {
         // The planner emits a mixed step — sanitiser should split it before execution
         const mixedPlan: AgentPlan = {
+            intent: 'build',
             complexity: 'complex',
             reasoning: 'Mixed step test',
             steps: [{ id: 'step_1', description: 'Fetch Loki and build dashboard', toolCategories: ['loki', 'dashboards'] as any, dependsOn: [] }],
@@ -549,9 +584,22 @@ describe('sanitisePlan — data step injection for lone dashboard steps', () => 
     });
 
     const lonePlan = (description: string): AgentPlan => ({
+        intent: 'build',
         complexity: 'simple',
         reasoning: 'lone dashboard',
         steps: [makeStep('step_1', ['dashboards'], [], description)],
+    });
+
+    it('does not inject query data steps for a dashboard search', () => {
+        const plan = {
+            ...lonePlan('Find VictoriaMetrics dashboards'),
+            intent: 'read' as const,
+        };
+
+        const result = sanitisePlan(plan, ['loki', 'prometheus', 'dashboards']);
+
+        expect(result).toBe(plan);
+        expect(result.steps).toHaveLength(1);
     });
 
     it('injects a loki data step before a lone logs dashboard step', () => {
@@ -611,6 +659,7 @@ describe('sanitisePlan — data step injection for lone dashboard steps', () => 
 
     it('does NOT inject when the dashboard step already has a loki ancestor', () => {
         const plan: AgentPlan = {
+            intent: 'build',
             complexity: 'complex',
             reasoning: 'already wired',
             steps: [
@@ -626,6 +675,7 @@ describe('sanitisePlan — data step injection for lone dashboard steps', () => 
 
     it('detects a query-data ancestor transitively through a datasources step', () => {
         const plan: AgentPlan = {
+            intent: 'build',
             complexity: 'complex',
             reasoning: 'transitive',
             steps: [
@@ -656,6 +706,7 @@ describe('sanitisePlan — data step injection for lone dashboard steps', () => 
 
     it('runs the injected data step then dashboard step through runOrchestration', async () => {
         const loneDashboardPlan: AgentPlan = {
+            intent: 'build',
             complexity: 'simple',
             reasoning: 'lone dashboard',
             steps: [{ id: 'step_1', description: 'Build a logs dashboard for the service', toolCategories: ['dashboards'] as any, dependsOn: [] }],
@@ -701,6 +752,7 @@ describe('sanitisePlan — data step injection for lone dashboard steps', () => 
 
     it('passes prometheus hint to dashboard agent when conversation is metrics-focused', async () => {
         const metricsConvPlan: AgentPlan = {
+            intent: 'build',
             complexity: 'complex',
             reasoning: 'data then dashboard',
             steps: [
@@ -834,6 +886,7 @@ describe('extractSchemaCapabilityFromContext — schema capability extraction', 
     beforeEach(() => {
         jest.clearAllMocks();
         mockRunPlanner.mockResolvedValue({
+            intent: 'build',
             complexity: 'complex',
             reasoning: 'dashboard',
             steps: [{

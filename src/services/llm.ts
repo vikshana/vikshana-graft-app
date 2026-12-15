@@ -29,6 +29,8 @@ export const llmService = {
         tools?: any[],
         maxToolIterations: number = DEFAULT_MAX_ITERATIONS
     ): Promise<string> {
+        const allowedTools = new Set(tools?.map(tool => tool.function?.name));
+
         // Filter out assistant messages with no content and no tool_calls (e.g. placeholder messages)
         const validMessages = messages.filter(m =>
             !(m.role === 'assistant' && !m.content && !m.tool_calls?.length)
@@ -152,6 +154,10 @@ export const llmService = {
                         try {
                             if (!mcpClient) {
                                 throw new Error('MCP Client not available');
+                            }
+
+                            if (!allowedTools.has(toolCall.function.name)) {
+                                throw new Error('Tool is not available for this request');
                             }
 
                             const args = normalizeToolArgs(JSON.parse(toolCall.function.arguments));

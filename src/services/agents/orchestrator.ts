@@ -9,7 +9,7 @@ import type {
     DataFindings,
     DashboardSchemaCapability,
 } from './types';
-import { TOOL_CATEGORIES } from '../toolFilter';
+import { filterReadOnlyTools, TOOL_CATEGORIES } from '../toolFilter';
 import { llmService } from '../llm';
 import { runPlanner } from './planner';
 import { runSpecialist } from './specialist';
@@ -150,8 +150,8 @@ function mergeDataFindings(accumulated: DataFindings, incoming?: DataFindings): 
  * Returns true if the step is a dashboard-creation/editing step.
  * These are routed to the dedicated dashboard agent instead of the generic specialist.
  */
-function isDashboardStep(step: PlanStep): boolean {
-    return step.toolCategories.includes('dashboards');
+function isDashboardStep(step: PlanStep, intent: AgentPlan['intent']): boolean {
+    return intent === 'build' && step.toolCategories.includes('dashboards');
 }
 
 /** Data-source categories that should never be mixed with dashboards in one step. */
@@ -220,6 +220,10 @@ export function sanitisePlan(
     enabledCategories: ToolCategory[] = Object.keys(TOOL_CATEGORIES) as ToolCategory[],
     requestText = '',
 ): AgentPlan {
+    if (plan.intent === 'read') {
+        return plan;
+    }
+
     // ─── Pass 1: split mixed data+dashboard steps ───────────────────────────────
     const split: PlanStep[] = [];
     let splitCount = 0;
@@ -364,6 +368,7 @@ export async function runOrchestration(
     // for any lone dashboard step so the dashboard agent always has validated queries.
     const rawPlan: AgentPlan = await runPlanner(userMessage, context, enabledCategories, conversationDigest);
     const plan = sanitisePlan(rawPlan, enabledCategories, `${userMessage}\n${conversationDigest}`);
+    const tools = plan.intent === 'read' ? filterReadOnlyTools(allTools) : allTools;
     onUpdate({ type: 'plan', plan });
 
     if (signal.aborted) {
@@ -389,7 +394,7 @@ export async function runOrchestration(
             modelType,
             signal,
             mcpClient,
-            allTools,
+            tools,
             maxIterations
         );
 
@@ -413,7 +418,7 @@ export async function runOrchestration(
 
         const waveResults = await Promise.allSettled(
             wave.map(async step => {
-                if (isDashboardStep(step)) {
+                if (isDashboardStep(step, plan.intent)) {
                     // Infer the required datasource type from the step description and
                     // conversation. This hint is forwarded into the dashboard agent so that
                     // when the upstream specialist produced no validated queries (empty
@@ -437,7 +442,7 @@ export async function runOrchestration(
                         userMessage,
                         context,
                         enrichedFindings,
-                        allTools,
+                        tools,
                         mcpClient,
                         Math.min(maxIterations * 2, 100),
                         signal,
@@ -455,7 +460,7 @@ export async function runOrchestration(
                     step,
                     userMessage,
                     context,
-                    allTools,
+                    tools,
                     mcpClient,
                     maxIterations,
                     signal,
