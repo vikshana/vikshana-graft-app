@@ -330,7 +330,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const [previewAttachment, setPreviewAttachment] = useState<{ name: string; content: string; type: 'image' | 'text'; mimeType?: string } | null>(null);
 
   // Use custom hooks - check LLM plugin health and model availability
-  const { llmConfigured, llmHealthy, standardAvailable, thinkingAvailable, toolsConfig, maxToolIterations, isLoading: settingsLoading } = usePluginSettings();
+  const { llmConfigured, llmHealthy, standardAvailable, thinkingAvailable, toolsConfig, maxToolIterations, nativeResponses, isLoading: settingsLoading } = usePluginSettings();
   const llmReady = llmConfigured && llmHealthy;
   const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -819,7 +819,8 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
             } else if (update.type === 'final' && update.content !== undefined) {
               updateAssistantMessage(update.content, finalToolExecutions);
             }
-          }
+          },
+          nativeResponses
         );
       } else {
         await llmService.chat(
@@ -830,7 +831,8 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
           controller.signal,
           chatTools,
           mcpTools,
-          maxToolIterations
+          maxToolIterations,
+          nativeResponses
         );
       }
 

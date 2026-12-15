@@ -1,4 +1,5 @@
 import { llm } from '@grafana/llm';
+import { createModelChat } from './modelChat';
 
 // Import types from centralized location
 import type { Message, ToolExecution } from '../types/llm.types';
@@ -19,8 +20,10 @@ export const llmService = {
         signal?: AbortSignal,
         mcpClient?: any,
         tools?: any[],
-        maxToolIterations: number = DEFAULT_MAX_ITERATIONS
+        maxToolIterations: number = DEFAULT_MAX_ITERATIONS,
+        nativeResponses = false
     ): Promise<string> {
+        const complete = createModelChat(nativeResponses, signal);
         const allowedTools = new Set(tools?.map(tool => tool.function?.name));
 
         // Filter out assistant messages with no content and no tool_calls (e.g. placeholder messages)
@@ -93,7 +96,7 @@ export const llmService = {
         }
 
         try {
-            const response = await llm.chatCompletions({
+            const response = await complete({
                 model: modelType === 'thinking' ? llm.Model.LARGE : llm.Model.BASE,
                 messages: llmMessages,
                 tools: tools && tools.length > 0 ? tools : undefined,
@@ -198,7 +201,7 @@ export const llmService = {
                     }
 
                     // Make next request
-                    const nextResponse = await llm.chatCompletions({
+                    const nextResponse = await complete({
                         model: modelType === 'thinking' ? llm.Model.LARGE : llm.Model.BASE,
                         messages: llmMessages,
                         tools: tools && tools.length > 0 ? tools : undefined,

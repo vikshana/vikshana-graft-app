@@ -354,7 +354,8 @@ export async function runOrchestration(
     maxIterations: number,
     signal: AbortSignal,
     toolsConfig: ToolsConfig | undefined,
-    onUpdate: (update: OrchestrationUpdate) => void
+    onUpdate: (update: OrchestrationUpdate) => void,
+    nativeResponses = false
 ): Promise<string> {
     const userMessages = messages.filter(m => m.role === 'user');
     const userMessage = userMessages[userMessages.length - 1]?.content ?? '';
@@ -395,7 +396,8 @@ export async function runOrchestration(
             signal,
             mcpClient,
             tools,
-            maxIterations
+            maxIterations,
+            nativeResponses
         );
 
         onUpdate({ type: 'final', content: result });
@@ -466,7 +468,8 @@ export async function runOrchestration(
                     signal,
                     (stepId, toolExecutions) => {
                         onUpdate({ type: 'step_update', stepId, toolExecutions });
-                    }
+                    },
+                    nativeResponses
                 );
             })
         );

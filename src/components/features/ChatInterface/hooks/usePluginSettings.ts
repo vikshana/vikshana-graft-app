@@ -27,6 +27,7 @@ interface UsePluginSettingsReturn {
     toolsConfig: ToolsConfig;
     /** Maximum tool call iterations from plugin jsonData */
     maxToolIterations: number;
+    nativeResponses: boolean;
     /** Whether the hook is still loading */
     isLoading: boolean;
     /** Error message if health check failed */
@@ -45,6 +46,7 @@ export const usePluginSettings = (): UsePluginSettingsReturn => {
     const [standardAvailable, setStandardAvailable] = useState(false);
     const [thinkingAvailable, setThinkingAvailable] = useState(false);
     const [toolsConfig, setToolsConfig] = useState<ToolsConfig>(getDefaultToolsConfig());
+    const [nativeResponses, setNativeResponses] = useState(false);
     const [maxToolIterations, setMaxToolIterations] = useState(DEFAULT_MAX_ITERATIONS);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -82,6 +84,7 @@ export const usePluginSettings = (): UsePluginSettingsReturn => {
                 const resp: AppPluginSettings = await getBackendSrv().get(
                     `/api/plugins/${PLUGIN_ID}/resources/settings`
                 );
+                setNativeResponses(resp?.nativeResponses === true);
                 if (resp?.tools) {
                     setToolsConfig(resp.tools);
                 }
@@ -105,6 +108,7 @@ export const usePluginSettings = (): UsePluginSettingsReturn => {
         thinkingAvailable,
         toolsConfig,
         maxToolIterations,
+        nativeResponses,
         isLoading,
         error,
     };

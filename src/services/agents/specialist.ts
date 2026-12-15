@@ -1,4 +1,5 @@
 import { llm } from '@grafana/llm';
+import { createModelChat } from '../modelChat';
 import type { ToolExecution } from '../../types/llm.types';
 import {
     PlanStep, SpecialistResult, DataFindings, LokiFindings, PrometheusFindings,
@@ -356,8 +357,10 @@ export async function runSpecialist(
     mcpClient: any,
     maxIterations: number,
     signal: AbortSignal,
-    onUpdate: (stepId: string, toolExecutions: ToolExecution[]) => void
+    onUpdate: (stepId: string, toolExecutions: ToolExecution[]) => void,
+    nativeResponses = false
 ): Promise<SpecialistResult> {
+    const complete = createModelChat(nativeResponses, signal);
     const scopedTools = scopeTools(allTools, step.toolCategories);
     const allowedTools = new Set(scopedTools.map(tool => tool.function?.name));
     const dataOutputNote = buildDataOutputNote(step.toolCategories);
@@ -388,7 +391,7 @@ If a tool returns an error, explain what failed briefly and continue if possible
     const queryToolName = isLokiStep ? 'query_loki_logs' : isPrometheusStep ? 'query_prometheus' : null;
 
     try {
-        let response = await llm.chatCompletions({
+        let response = await complete({
             model: llm.Model.BASE,
             messages: llmMessages,
             tools: scopedTools.length > 0 ? scopedTools : undefined,
@@ -483,7 +486,7 @@ If a tool returns an error, explain what failed briefly and continue if possible
                 throw new Error('Aborted');
             }
 
-            response = await llm.chatCompletions({
+            response = await complete({
                 model: llm.Model.BASE,
                 messages: llmMessages,
                 tools: scopedTools.length > 0 ? scopedTools : undefined,
@@ -505,7 +508,7 @@ If a tool returns an error, explain what failed briefly and continue if possible
             if (!looksLikeJson && !signal.aborted) {
                 try {
                     const schema = step.toolCategories.includes('loki') ? LOKI_OUTPUT_SCHEMA : PROMETHEUS_OUTPUT_SCHEMA;
-                    const jsonResponse = await llm.chatCompletions({
+                    const jsonResponse = await complete({
                         model: llm.Model.BASE,
                         messages: [
                             ...llmMessages,

@@ -551,7 +551,7 @@ describe('sanitisePlan (Fix 1: code-enforced plan gate)', () => {
         expect(mockRunSpecialist).toHaveBeenCalledWith(
             expect.objectContaining({ id: 'step_1', toolCategories: ['loki'] }),
             expect.anything(), expect.anything(), expect.anything(),
-            expect.anything(), expect.anything(), expect.anything(), expect.anything()
+            expect.anything(), expect.anything(), expect.anything(), expect.anything(), false
         );
 
         // Dashboard agent should have been called for the split dashboard step
@@ -732,7 +732,7 @@ describe('sanitisePlan — data step injection for lone dashboard steps', () => 
         expect(mockRunSpecialist).toHaveBeenCalledWith(
             expect.objectContaining({ id: 'step_1_data', toolCategories: ['loki'] }),
             expect.anything(), expect.anything(), expect.anything(),
-            expect.anything(), expect.anything(), expect.anything(), expect.anything()
+            expect.anything(), expect.anything(), expect.anything(), expect.anything(), false
         );
 
         // Dashboard agent receives the loki findings produced by the injected step,
