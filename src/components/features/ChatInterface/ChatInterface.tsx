@@ -27,6 +27,7 @@ import { chatHistoryService } from '../../../services/chatHistory';
 import { truncateMessages } from '../../../services/truncation';
 import { filterTools } from '../../../services/toolFilter';
 import { requireToolApproval } from '../../../services/toolUtils';
+import { chatMarkdown } from './chatMarkdown';
 import { runOrchestration } from '../../../services/agents/orchestrator';
 import type { OrchestrationUpdate } from '../../../services/agents/types';
 import type { ToolsConfig } from '../../../types/settings.types';
@@ -311,6 +312,12 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const [isListening, setIsListening] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState<string | undefined>();
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
+  const [copyChatStatus, setCopyChatStatus] = useState<'copied' | 'failed'>();
+  useEffect(() => {
+    if (!copyChatStatus) { return; }
+    const timer = window.setTimeout(() => setCopyChatStatus(undefined), 2500);
+    return () => window.clearTimeout(timer);
+  }, [copyChatStatus]);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [messageToDelete, setMessageToDelete] = useState<number | null>(null);
   const navigate = useNavigate();
@@ -1248,6 +1255,18 @@ ${input} `
               Graft AI Assistant
             </div>
             <div className={styles.headerRight}>
+              <Button variant="secondary" fill="outline" disabled={isLoading || messages.length === 0}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(chatMarkdown(messages));
+                    setCopyChatStatus('copied');
+                  } catch {
+                    setCopyChatStatus('failed');
+                  }
+                }}
+              >
+                <span aria-live="polite">{copyChatStatus === 'copied' ? 'Chat copied' : copyChatStatus === 'failed' ? 'Copy failed' : 'Copy chat'}</span>
+              </Button>
               <Button variant="secondary" fill="outline" onClick={() => navigate('history')} data-testid="history-button">
                 Previous Conversations
                 <Icon name="arrow-right" style={{ marginLeft: '8px' }} />
