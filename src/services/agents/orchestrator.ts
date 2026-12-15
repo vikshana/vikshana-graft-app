@@ -355,7 +355,8 @@ export async function runOrchestration(
     signal: AbortSignal,
     toolsConfig: ToolsConfig | undefined,
     onUpdate: (update: OrchestrationUpdate) => void,
-    nativeResponses = false
+    nativeResponses = false,
+    readOnly = false
 ): Promise<string> {
     const userMessages = messages.filter(m => m.role === 'user');
     const userMessage = userMessages[userMessages.length - 1]?.content ?? '';
@@ -368,7 +369,8 @@ export async function runOrchestration(
     // to enforce structural rules in code: split mixed steps and inject a data step
     // for any lone dashboard step so the dashboard agent always has validated queries.
     const rawPlan: AgentPlan = await runPlanner(userMessage, context, enabledCategories, conversationDigest);
-    const plan = sanitisePlan(rawPlan, enabledCategories, `${userMessage}\n${conversationDigest}`);
+    const plan = sanitisePlan(readOnly ? { ...rawPlan, intent: 'read' } : rawPlan,
+        enabledCategories, `${userMessage}\n${conversationDigest}`);
     const tools = plan.intent === 'read' ? filterReadOnlyTools(allTools) : allTools;
     onUpdate({ type: 'plan', plan });
 

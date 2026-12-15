@@ -38,6 +38,17 @@ export async function inspectToolCall<T extends { content?: unknown }>(
   return result;
 }
 
+export function readOnlyToolClient<T>(client: { callTool: (request: ToolRequest) => Promise<T> }): typeof client {
+  return {
+    async callTool(request) {
+      if (!isReadOnlyTool(request.name)) {
+        throw new Error('Graft is read-only. This tool is not available.');
+      }
+      return client.callTool(request);
+    },
+  };
+}
+
 function describeChange({ name, arguments: args }: ToolRequest): string {
   const dashboard = args?.dashboard as { title?: string; uid?: string; spec?: { title?: string } } | undefined;
   const title = dashboard?.title ?? dashboard?.spec?.title ?? args?.title;

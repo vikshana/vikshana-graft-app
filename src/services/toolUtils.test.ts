@@ -1,5 +1,14 @@
 import type { ToolExecution } from '../types/llm.types';
-import { inspectToolCall, limitToolResult, normalizeToolArgs, requireToolApproval } from './toolUtils';
+import { inspectToolCall, limitToolResult, normalizeToolArgs, readOnlyToolClient, requireToolApproval } from './toolUtils';
+
+it('dispatches known read tools but refuses writes and unclassified tools', async () => {
+    const dispatched: string[] = [];
+    const tools = readOnlyToolClient({ callTool: async request => { dispatched.push(request.name); } });
+    await tools.callTool({ name: 'search_dashboards' });
+    await expect(tools.callTool({ name: 'update_dashboard' })).rejects.toThrow('Graft is read-only');
+    await expect(tools.callTool({ name: 'unclassified' })).rejects.toThrow('Graft is read-only');
+    expect(dispatched).toEqual(['search_dashboards']);
+});
 
 it('bounds the text preview without changing the result that goes to the model', async () => {
     const execution: ToolExecution = { name: 'query_loki_logs', status: 'pending' };

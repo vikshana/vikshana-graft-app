@@ -25,8 +25,8 @@ import type { Message, ToolExecution, StepToolExecutions } from '../../../types/
 import { contextService, UserContext, DataSourceContext, DashboardContext, DashboardSchemaCapability } from '../../../services/context';
 import { chatHistoryService } from '../../../services/chatHistory';
 import { truncateMessages } from '../../../services/truncation';
-import { filterTools } from '../../../services/toolFilter';
-import { requireToolApproval } from '../../../services/toolUtils';
+import { filterReadOnlyTools, filterTools } from '../../../services/toolFilter';
+import { readOnlyToolClient } from '../../../services/toolUtils';
 import { chatMarkdown } from './chatMarkdown';
 import { runOrchestration } from '../../../services/agents/orchestrator';
 import type { OrchestrationUpdate } from '../../../services/agents/types';
@@ -181,33 +181,9 @@ const formatContext = (
   lines.push('- Loki: LogQL. Call list_loki_label_names/values to discover labels before querying.');
   lines.push('- Time ranges: use Grafana relative format ("now-1h" / "now"). Default to last 1 hour unless the user specifies otherwise.');
 
-  // Dashboard editing — aligned with v1 quality rules (see dashboardAgent.ts buildV1DashboardRules)
-  lines.push('');
-  lines.push('Dashboard editing:');
-  lines.push(
-    `- To modify an existing dashboard: call get_dashboard_by_uid first, then call update_dashboard with the modified JSON.`
-  );
-  lines.push(
-    `- To create a new dashboard: follow the skeleton → get-UID → add-all-panels-in-one-call process. ` +
-    `First call update_dashboard with a minimal skeleton (title, uid: "", id: null, empty panels array, schemaVersion: 38). ` +
-    `Then call get_dashboard_by_uid to get the assigned UID. ` +
-    `Then build ALL panels at once and call update_dashboard a single time with the complete panels array.`
-  );
-  lines.push(
-    `- Panel quality: set fieldConfig.defaults.unit for every data panel (e.g. "s", "bytes", "reqps", "percent"). ` +
-    `Set thresholds on stat/gauge panels (null→green, warning→orange, critical→red). ` +
-    `Set a description on every panel. Group related panels into rows using type:"row" panels.`
-  );
-  lines.push(
-    `- Template variables: where labels are known, add query variables to templating.list ` +
-    `(e.g. label_values(up, job)) with includeAll:true. Use \${var:regex} in matchers.`
-  );
-  lines.push(
-    `- Only confirm the dashboard UID with the user if they reference an existing dashboard by name and you cannot determine its UID from context.`
-  );
-  lines.push(
-    `- Dashboard links: when referencing a created or modified dashboard, always render its UID as a markdown link: [Open dashboard](/d/{uid}). Never leave a UID as bare text.`
-  );
+  lines.push('Graft is read-only. Never claim to save or modify Grafana resources.');
+  lines.push('If the user requests a dashboard change, present a draft with queries instead of saving it.');
+  lines.push('When referencing an existing dashboard, link to it as [Open dashboard](/d/{uid}).');
 
   // Panel context — injected when the user launched Graft from a specific panel
   if (panelOverride) {
@@ -307,7 +283,6 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [toolApproval, setToolApproval] = useState<{ message: string; decide: (approved: boolean) => void }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [isListening, setIsListening] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState<string | undefined>();
@@ -356,7 +331,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   useEffect(() => {
     if (mcpEnabled && mcpClient) {
       mcpClient.listTools().then((response) => {
-        const tools = filterTools(mcp.convertToolsToOpenAI(response.tools), toolsConfig);
+        const tools = filterReadOnlyTools(filterTools(mcp.convertToolsToOpenAI(response.tools), toolsConfig));
         setMcpTools(tools);
       }).catch(() => {
         // MCP tools loading failed - continue without tools
@@ -715,26 +690,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
 
       // Route through the multi-agent orchestrator when MCP tools are available;
       // fall back to the single-agent loop otherwise.
-      let reviewOpen = false;
-      const chatTools = mcpClient ? requireToolApproval(mcpClient, async message => {
-        const { signal } = controller;
-        if (signal.aborted || reviewOpen) {
-          return false;
-        }
-        reviewOpen = true;
-        const approved = await new Promise<boolean>(resolve => {
-          const cancel = () => decide(false);
-          const decide = (decision: boolean) => {
-            signal.removeEventListener('abort', cancel);
-            setToolApproval(current => current?.decide === decide ? undefined : current);
-            resolve(decision);
-          };
-          signal.addEventListener('abort', cancel, { once: true });
-          setToolApproval({ message, decide });
-        });
-        reviewOpen = false;
-        return approved && !signal.aborted;
-      }) : null;
+      const chatTools = mcpClient ? readOnlyToolClient(mcpClient) : null;
       if (chatTools && mcpTools.length > 0) {
         await runOrchestration(
           truncatedMessages,
@@ -827,7 +783,8 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
               updateAssistantMessage(update.content, finalToolExecutions);
             }
           },
-          nativeResponses
+          nativeResponses,
+          true
         );
       } else {
         await llmService.chat(
@@ -1467,15 +1424,6 @@ ${input} `
                 </a>.
               </Alert>
             )}
-            {toolApproval && (
-              <Alert title="Review Grafana change" severity="warning">
-                <p style={{ whiteSpace: 'pre-wrap' }}>{toolApproval.message}</p>
-                <div style={{ display: 'flex', gap: theme.spacing(1) }}>
-                  <Button variant="primary" onClick={() => toolApproval.decide(true)}>Allow change</Button>
-                  <Button variant="secondary" onClick={() => toolApproval.decide(false)}>Decline</Button>
-                </div>
-              </Alert>
-            )}
             {selectedFiles.length > 0 && (
               <div className={styles.filePreviewList}>
                 {selectedFiles.map((file, index) => (
@@ -1488,7 +1436,7 @@ ${input} `
                 ))}
               </div>
             )}<div className={styles.disclaimer}>
-              Graft can make mistakes. Please double-check responses.
+              Graft is read-only. Make sure that its answers match the evidence.
             </div>
             <div className={`${styles.inputWrapper} ${isLoading ? styles.inputWrapperLoading : ''} `}>
               <TextArea
