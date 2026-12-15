@@ -7,6 +7,7 @@ export interface ToolExecution {
     name: string;
     inputPreview?: string;
     outputPreview?: string;
+    explorePath?: string;
     status: 'pending' | 'success' | 'error';
     error?: string;
 }

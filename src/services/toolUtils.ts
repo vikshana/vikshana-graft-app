@@ -1,4 +1,5 @@
 import type { ToolExecution } from '../types/llm.types';
+import { exploreLink } from './exploreLink';
 import { isReadOnlyTool } from './toolFilter';
 
 interface ToolRequest {
@@ -35,6 +36,9 @@ export async function inspectToolCall<T extends { content?: unknown }>(
     .map(block => formatTextResult(block.text))
     .join('\n\n');
   execution.outputPreview = text ? preview(text) : 'No text result.';
+  if (!('isError' in result && result.isError)) {
+    execution.explorePath = exploreLink(request.name, request.arguments ?? {});
+  }
   return result;
 }
 
