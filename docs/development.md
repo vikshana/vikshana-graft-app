@@ -69,7 +69,11 @@ npm run build
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o dist/gpx_graft_linux_arm64 ./pkg
 ```
 
-Start Grafana 13.0.2 with `npm run server`. To test Grafana 12.4.3 instead, run `GRAFANA_VERSION=12.4.3 npm run server`.
+Start Grafana 13.0.2 with `npm run server`. To test Grafana 12.4.3 instead, run `GRAFANA_VERSION=12.4.3 npm run server`. If port 3000 is in use, set `GRAFANA_PORT=3300`.
+
+If Docker runs in a VM, make sure that the VM can read the repository path. The Compose services use bind mounts to read the build and fixtures.
+
+After Grafana starts, run `python3 tests/fixtures/smoke.py 13.0.2`. Pass `--port 3300` if you changed the port. The test uses Grafana, Prometheus, and Loki. It does not call a model or test assistant responses.
 
 In Grafana, search for `VictoriaMetrics`. Make sure that the search returns `VictoriaMetrics Overview` and `VictoriaMetrics Capacity`. `Platform Health` is a comparison dashboard. The fixtures use local Prometheus data. They do not require a VictoriaMetrics instance or a model credential.
 
