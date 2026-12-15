@@ -12,14 +12,16 @@ it('replays raw Responses items rather than reconstructing calls from chat messa
     });
     const query = { role: 'user', content: 'Find my dashboards' };
     const tools = [{ type: 'function', function: { name: 'search_dashboards', parameters: { type: 'object' } } }];
-    const first = await chat({ messages: [query], tools });
+    const initial = { role: 'system', content: 'Use dashboard schema v2.' };
+    const revised = { role: 'system', content: 'Use dashboard schema v1.' };
+    const first = await chat({ messages: [initial, query], tools });
     expect(first.choices[0].message.tool_calls?.[0].id).toBe('call_1');
-    const result = await chat({ messages: [query, first.choices[0].message, {
+    const result = await chat({ messages: [revised, query, first.choices[0].message, {
         role: 'tool', tool_call_id: 'call_1', content: '["Overview"]',
     }], tools });
     expect(result.choices[0].message.content).toBe('I found Overview.');
     expect(recorded[1]).toMatchObject({
-        input: [query, reasoning, call, { type: 'function_call_output', call_id: 'call_1', output: '["Overview"]' }],
+        input: [initial, query, reasoning, call, { type: 'function_call_output', call_id: 'call_1', output: '["Overview"]' }, revised],
         tools: [{ type: 'function', name: 'search_dashboards', parameters: { type: 'object' }, strict: false }],
     });
 });

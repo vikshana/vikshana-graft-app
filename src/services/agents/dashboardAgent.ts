@@ -7,6 +7,7 @@ import type {
 } from './types';
 import { TOOL_CATEGORIES } from '../toolFilter';
 import { normalizeToolArgs } from '../toolUtils';
+import { createModelChat } from '../modelChat';
 import { enrichDataFindings } from './dashboardEnrichment';
 
 /** findLastIndex polyfill — Array.prototype.findLastIndex requires ES2023 */
@@ -1141,8 +1142,10 @@ async function runAgentLoop(
     context: string,
     preferredCategories: ToolCategory[],
     conversationDigest: string,
-    existingDashboardUid?: string,
+    existingDashboardUid: string | undefined,
+    nativeResponses: boolean,
 ): Promise<LoopResult> {
+    const complete = createModelChat(nativeResponses, signal);
     const toolExecutions = existingToolExecutions;
     let fullContent = '';
     let iteration = 0;
@@ -1157,7 +1160,7 @@ async function runAgentLoop(
 
     const wrapOnUpdate = (te: ToolExecution[]) => onUpdate(step.id, te);
 
-    let response = await llm.chatCompletions({
+    let response = await complete({
         model: llm.Model.LARGE,
         messages: llmMessages,
         tools: scopedTools.length > 0 ? scopedTools : undefined,
@@ -1255,7 +1258,7 @@ async function runAgentLoop(
 
         if (signal.aborted) { throw new Error('Aborted'); }
 
-        response = await llm.chatCompletions({
+        response = await complete({
             model: llm.Model.LARGE,
             messages: llmMessages,
             tools: scopedTools.length > 0 ? scopedTools : undefined,
@@ -1319,6 +1322,7 @@ export async function runDashboardAgent(
     preferredCategories: ToolCategory[] = [],
     conversationDigest = '',
     schemaCapabilityHint: DashboardSchemaCapability = 'v1',
+    nativeResponses = false,
 ): Promise<SpecialistResult> {
     // Enrich findings with deterministic unit/viz/threshold metadata
     const enrichedFindings = enrichDataFindings(dataFindings, step.description, userMessage);
@@ -1457,7 +1461,7 @@ export async function runDashboardAgent(
                     scopedTools, mcpClient, createBudget, signal,
                     step, toolExecutions, onUpdate,
                     resolvedSchema, enrichedFindings, context,
-                    preferredCategories, conversationDigest, createdDashboardUid,
+                    preferredCategories, conversationDigest, createdDashboardUid, nativeResponses,
                 );
 
                 createdDashboardUid = createResult.createdDashboardUid;
@@ -1534,7 +1538,7 @@ export async function runDashboardAgent(
                     scopedTools, mcpClient, repairBudget, signal,
                     step, toolExecutions, onUpdate,
                     resolvedSchema, enrichedFindings, context,
-                    preferredCategories, conversationDigest, createdDashboardUid,
+                    preferredCategories, conversationDigest, createdDashboardUid, nativeResponses,
                 );
 
                 if (repairResult.content) { finalContent = repairResult.content; }

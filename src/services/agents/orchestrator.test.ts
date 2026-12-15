@@ -218,6 +218,7 @@ describe('runOrchestration', () => {
                 expect.any(Array),        // preferredCategories
                 expect.any(String),       // conversationDigest
                 expect.any(String),       // schemaCapabilityHint
+                false,
             );
         });
 
@@ -241,6 +242,7 @@ describe('runOrchestration', () => {
                 expect.any(Array),   // preferredCategories
                 expect.any(String),  // conversationDigest
                 expect.any(String),  // schemaCapabilityHint
+                false,
             );
         });
 
@@ -264,6 +266,7 @@ describe('runOrchestration', () => {
                 expect.any(Array),   // preferredCategories
                 expect.any(String),  // conversationDigest
                 expect.any(String),  // schemaCapabilityHint
+                false,
             );
         });
 
@@ -563,6 +566,7 @@ describe('sanitisePlan (Fix 1: code-enforced plan gate)', () => {
             expect.any(Array),   // preferredCategories
             expect.any(String),  // conversationDigest
             expect.any(String),  // schemaCapabilityHint
+            false,
         );
     });
 });
@@ -747,6 +751,7 @@ describe('sanitisePlan — data step injection for lone dashboard steps', () => 
             expect.any(Array),   // preferredCategories
             expect.any(String),  // conversationDigest
             expect.any(String),  // schemaCapabilityHint
+            false,
         );
     });
 
@@ -905,7 +910,7 @@ describe('extractSchemaCapabilityFromContext — schema capability extraction', 
 
         await runOrchestration(
             [userMsg], contextWithV2, [], {}, 'standard', 10,
-            new AbortController().signal, undefined, jest.fn()
+            new AbortController().signal, undefined, jest.fn(), true
         );
 
         expect(mockRunDashboardAgent).toHaveBeenCalledWith(
@@ -914,6 +919,7 @@ describe('extractSchemaCapabilityFromContext — schema capability extraction', 
             expect.anything(), expect.anything(), expect.anything(),
             expect.any(Array), expect.any(String),
             'v2-capable',
+            true,
         );
     });
 
@@ -931,6 +937,7 @@ describe('extractSchemaCapabilityFromContext — schema capability extraction', 
             expect.anything(), expect.anything(), expect.anything(),
             expect.any(Array), expect.any(String),
             'v1',
+            false,
         );
     });
 
@@ -948,6 +955,7 @@ describe('extractSchemaCapabilityFromContext — schema capability extraction', 
             expect.anything(), expect.anything(), expect.anything(),
             expect.any(Array), expect.any(String),
             'v1',
+            false,
         );
     });
 });

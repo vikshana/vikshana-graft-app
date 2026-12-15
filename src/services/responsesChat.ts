@@ -33,7 +33,7 @@ export function createResponsesChat(
         }
         const system = messages[0]?.role === 'system' ? messages[0] : undefined;
         if (consumed > 0 && system && system.content !== instruction) {
-            additions.unshift(system);
+            additions.push(system);
         }
         instruction = system?.content;
         const response = await send({

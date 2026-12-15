@@ -454,6 +454,7 @@ export async function runOrchestration(
                         dashHint,
                         conversationDigest,
                         extractSchemaCapabilityFromContext(context),
+                        nativeResponses,
                     );
                 }
 
