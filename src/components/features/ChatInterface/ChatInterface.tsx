@@ -98,6 +98,13 @@ const normalizeMarkdown = (content: string): string => {
   return content.replace(/\n\n+/g, '\n');
 };
 
+const investigationWindows = [
+  { value: 'now-15m', label: 'Last 15 minutes' },
+  { value: 'now-1h', label: 'Last hour' },
+  { value: 'now-6h', label: 'Last 6 hours' },
+  { value: 'now-24h', label: 'Last 24 hours' },
+];
+
 const formatContext = (
   dashboard: DashboardContext,
   user: UserContext,
@@ -106,13 +113,14 @@ const formatContext = (
   grafanaVersion?: string,
   dashboardSchema?: DashboardSchemaCapability,
   panelOverride?: Readonly<PluginExtensionPanelContext>,
+  scope?: { datasource: string; from: string; to: string },
 ): string => {
   const lines: string[] = [];
 
   // Role + scope (critical instructions near top)
   lines.push(
     `You are Graft, an AI assistant embedded in Grafana. ` +
-    `You help users query metrics and logs, build and edit dashboards, and understand their observability data. ` +
+    `You help users query metrics and logs, draft dashboards, and understand their observability data. ` +
     `If a request is unrelated to Grafana, metrics, logs, or dashboards, politely decline.`
   );
   lines.push('');
@@ -181,8 +189,15 @@ const formatContext = (
   lines.push('- Loki: LogQL. Call list_loki_label_names/values to discover labels before querying.');
   lines.push('- Time ranges: use Grafana relative format ("now-1h" / "now"). Default to last 1 hour unless the user specifies otherwise.');
 
+  if (scope) {
+    lines.push(`Selected investigation scope: ${scope.from} to ${scope.to}.`);
+    if (scope.datasource) {
+      lines.push(`Selected datasource UID: ${scope.datasource}.`);
+    }
+    lines.push('Use this scope unless the user requests a different one. State any change to the datasource or time range.');
+  }
   lines.push('Graft is read-only. Never claim to save or modify Grafana resources.');
-  lines.push('If the user requests a dashboard change, present a draft with queries instead of saving it.');
+  lines.push('If the user requests a dashboard change, present an unsaved draft. For each panel, give its title, exact query, evidence of validation, and purpose. For an existing dashboard, list the proposed changes. Label any untested query.');
   lines.push('When referencing an existing dashboard, link to it as [Open dashboard](/d/{uid}).');
 
   // Panel context — injected when the user launched Graft from a specific panel
@@ -281,6 +296,17 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const styles = useStyles2(getStyles);
   const theme = useTheme2();
   const [input, setInput] = useState('');
+  const [selectedDatasource, setSelectedDatasource] = useState<string>();
+  const [selectedWindow, setSelectedWindow] = useState('');
+  const from = panelContext?.timeRange.from ?? exploreContext?.from ?? 'now-1h';
+  const to = panelContext?.timeRange.to ?? exploreContext?.to ?? 'now';
+  const launchFrom = typeof from === 'string' ? from : from.toISOString();
+  const launchTo = typeof to === 'string' ? to : to.toISOString();
+  const scope = {
+    datasource: selectedDatasource ?? panelContext?.targets?.[0]?.datasource?.uid ?? exploreContext?.dsUid ?? '',
+    from: selectedWindow || launchFrom,
+    to: selectedWindow ? 'now' : launchTo,
+  };
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -313,6 +339,25 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
 
   // Use custom hooks - check LLM plugin health and model availability
   const { llmConfigured, llmHealthy, standardAvailable, thinkingAvailable, toolsConfig, maxToolIterations, nativeResponses, isLoading: settingsLoading } = usePluginSettings();
+  const scopeControls = (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: theme.spacing(1), padding: theme.spacing(1) }}>
+      {panelContext && <span>{panelContext.dashboard.title} / {panelContext.title}</span>}
+      <label>
+        Datasource{' '}
+        <select value={scope.datasource} onChange={event => setSelectedDatasource(event.target.value)} disabled={isLoading}>
+          <option value="">Auto</option>
+          {(contextService.getDataSources() ?? []).map(ds => <option value={ds.uid} key={ds.uid}>{ds.name}</option>)}
+        </select>
+      </label>
+      <label>
+        Time range{' '}
+        <select value={selectedWindow} onChange={event => setSelectedWindow(event.target.value)} disabled={isLoading}>
+          <option value="">{panelContext || exploreContext ? `From Grafana (${launchFrom} to ${launchTo})` : 'Default (last hour)'}</option>
+          {investigationWindows.map(window => <option value={window.value} key={window.value}>{window.label}</option>)}
+        </select>
+      </label>
+    </div>
+  );
   const llmReady = llmConfigured && llmHealthy;
   const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -645,7 +690,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
       const dataSources = contextService.getDataSources();
       const { version: grafanaVersion, dashboardSchema } = contextService.getBuildInfo();
 
-      const context = formatContext(dashboard, user, dataSources, toolsConfig, grafanaVersion, dashboardSchema, panelContext);
+      const context = formatContext(dashboard, user, dataSources, toolsConfig, grafanaVersion, dashboardSchema, panelContext, scope);
 
       // Create a placeholder message for the assistant
       const assistantMessage: Message = { role: 'assistant', content: '' };
@@ -911,7 +956,7 @@ ${input} `
       const user = contextService.getUserContext();
       const dataSources = contextService.getDataSources();
       const { version: grafanaVersion, dashboardSchema } = contextService.getBuildInfo();
-      const context = formatContext(dashboard, user, dataSources, toolsConfig, grafanaVersion, dashboardSchema, panelContext);
+      const context = formatContext(dashboard, user, dataSources, toolsConfig, grafanaVersion, dashboardSchema, panelContext, scope);
       const assistantMessage: Message = { role: 'assistant', content: '' };
       setMessages((prev) => [...prev, assistantMessage]);
 
@@ -1096,6 +1141,7 @@ ${input} `
                 </div>
               )}
 
+              {scopeControls}
               <TextArea
                 data-testid="chat-input"
                 value={input}
@@ -1439,6 +1485,7 @@ ${input} `
               Graft is read-only. Make sure that its answers match the evidence.
             </div>
             <div className={`${styles.inputWrapper} ${isLoading ? styles.inputWrapperLoading : ''} `}>
+              {scopeControls}
               <TextArea
                 data-testid="chat-input"
                 value={input}

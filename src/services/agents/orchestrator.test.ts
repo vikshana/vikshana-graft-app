@@ -168,6 +168,19 @@ describe('runOrchestration', () => {
     });
 
     describe('complex path', () => {
+        it('turns a dashboard build plan into an unsaved draft in read-only chat', async () => {
+            mockRunPlanner.mockResolvedValue(complexPlan);
+            mockRunSpecialist.mockImplementation(async (step) => successResult(step.id));
+            await runOrchestration(
+                [userMsg], '', [], {}, 'standard', 10,
+                new AbortController().signal, undefined, onUpdate, false, true,
+            );
+
+            expect(mockRunDashboardAgent).not.toHaveBeenCalled();
+            expect(mockRunSynthesiser).toHaveBeenCalledWith(
+                expect.stringContaining('Prepare an unsaved dashboard draft'), expect.any(Array), 'standard',
+            );
+        });
         it('routes data steps to runSpecialist and dashboard step to runDashboardAgent', async () => {
             mockRunPlanner.mockResolvedValue(complexPlan);
             mockRunSpecialist

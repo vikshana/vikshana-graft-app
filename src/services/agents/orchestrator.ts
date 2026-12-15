@@ -515,7 +515,12 @@ export async function runOrchestration(
     }
 
     // Step 4: Synthesise
-    const finalContent = await runSynthesiser(userMessage, allResults, modelType);
+    const synthesisRequest = readOnly && rawPlan.intent === 'build'
+        ? `${userMessage}\n\nPrepare an unsaved dashboard draft. List proposed panel changes and exact queries. ` +
+            `Separate validated queries from untested suggestions. Never claim a dashboard was saved. ` +
+            `Validated query findings: ${JSON.stringify(collectedFindings)}`
+        : userMessage;
+    const finalContent = await runSynthesiser(synthesisRequest, allResults, modelType);
     onUpdate({ type: 'final', content: finalContent });
 
     return finalContent;
