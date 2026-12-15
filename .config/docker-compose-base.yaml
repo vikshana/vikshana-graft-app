@@ -11,7 +11,7 @@ services:
         development: ${DEVELOPMENT:-false}
         anonymous_auth_enabled: ${ANONYMOUS_AUTH_ENABLED:-true}
     ports:
-      - '127.0.0.1:${GRAFANA_PORT:-3000}:3000/tcp'
+      - '127.0.0.1:${GRAFANA_PORT:-3000}:${GRAFANA_PORT:-3000}/tcp'
       - '127.0.0.1:2345:2345/tcp' # delve
     security_opt:
       - 'apparmor:unconfined'
@@ -26,6 +26,8 @@ services:
 
     environment:
       NODE_ENV: development
+      GF_SERVER_HTTP_PORT: "${GRAFANA_PORT:-3000}"
+      GF_SERVER_ROOT_URL: "http://127.0.0.1:${GRAFANA_PORT:-3000}/"
       GF_LOG_FILTERS: plugin.vikshana-graft-app:debug
       GF_LOG_LEVEL: debug
       GF_DATAPROXY_LOGGING: 1
