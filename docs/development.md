@@ -73,7 +73,9 @@ Start Grafana 13.0.2 with `npm run server`. To test Grafana 12.4.3 instead, run 
 
 If Docker runs in a VM, make sure that the VM can read the repository path. The Compose services use bind mounts to read the build and fixtures.
 
-After Grafana starts, run `python3 tests/fixtures/smoke.py 13.0.2`. Pass `--port 3300` if you changed the port. The test uses Grafana, Prometheus, and Loki. It does not call a model or test assistant responses.
+After Grafana starts, run `python3 tests/fixtures/smoke.py 13.0.2`. Pass `--port 3300` if you changed the port. The test uses Grafana, Prometheus, and Loki.
+
+Run `node tests/fixtures/mcp-smoke.mjs` to make sure that MCP returns both VictoriaMetrics dashboards. Pass the same `--port` if you changed the port. Neither test calls a model or tests assistant responses.
 
 In Grafana, search for `VictoriaMetrics`. Make sure that the search returns `VictoriaMetrics Overview` and `VictoriaMetrics Capacity`. `Platform Health` is a comparison dashboard. The fixtures use local Prometheus data. They do not require a VictoriaMetrics instance or a model credential.
 

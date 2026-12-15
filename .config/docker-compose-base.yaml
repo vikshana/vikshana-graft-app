@@ -29,7 +29,7 @@ services:
       GF_LOG_FILTERS: plugin.vikshana-graft-app:debug
       GF_LOG_LEVEL: debug
       GF_DATAPROXY_LOGGING: 1
-      GF_PLUGINS_PREINSTALL: "grafana-llm-app"
+      GF_PLUGINS_PREINSTALL_SYNC: "grafana-llm-app"
       GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: vikshana-graft-app
       # Configure OTel exporter for the backend
       OTEL_EXPORTER_OTLP_ENDPOINT: otel-lgtm:4317
