@@ -31,6 +31,8 @@ export interface ToolsConfig {
  * Extended to include tool access config and agent behaviour settings.
  */
 export interface AppPluginSettings {
+    nativeResponses?: boolean;
+    directCopilot?: boolean;
     promptLibrary?: CategoryDef[];
     tools?: ToolsConfig;
     /** Maximum number of tool call iterations per agent step. Default: 10. */

@@ -106,6 +106,7 @@ func NewApp(_ context.Context, settings backend.AppInstanceSettings) (instancemg
 func (a *App) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/settings", a.handleSettings)
 	mux.HandleFunc("/tools", a.handleTools)
+	mux.HandleFunc("/responses", a.handleResponses)
 	mux.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"message": "ok"}`))

@@ -1,5 +1,5 @@
 // Import types from centralized location
-import type { Message } from '../types/llm.types';
+import type { Message, ToolExecution } from '../types/llm.types';
 import type { ChatSession } from '../types/chat.types';
 
 // Re-export for backward compatibility
@@ -9,6 +9,10 @@ const STORAGE_KEY = 'graft_chat_history';
 const DEFAULT_MAX_HISTORY = 50;
 const DEFAULT_RETENTION_DAYS = 30;
 const MAX_PINNED_SESSIONS = 20;
+
+function stripToolPreview({ name, status, error }: ToolExecution): ToolExecution {
+    return { name, status, ...(error !== undefined && { error }) };
+}
 
 class ChatHistoryService {
     private getStoredSessions(): ChatSession[] {
@@ -83,7 +87,17 @@ class ChatHistoryService {
         return true;
     }
 
-    saveSession(messages: Message[], sessionId?: string): ChatSession {
+    saveSession(liveMessages: Message[], sessionId?: string): ChatSession {
+        const messages = liveMessages.map(message => ({
+            ...message,
+            ...(message.toolExecutions && { toolExecutions: message.toolExecutions.map(stripToolPreview) }),
+            ...(message.stepToolExecutions && {
+                stepToolExecutions: message.stepToolExecutions.map(step => ({
+                    ...step,
+                    toolExecutions: step.toolExecutions.map(stripToolPreview),
+                })),
+            }),
+        }));
         const sessions = this.getStoredSessions();
         const now = Date.now();
 

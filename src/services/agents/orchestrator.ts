@@ -9,7 +9,7 @@ import type {
     DataFindings,
     DashboardSchemaCapability,
 } from './types';
-import { TOOL_CATEGORIES } from '../toolFilter';
+import { filterReadOnlyTools, TOOL_CATEGORIES } from '../toolFilter';
 import { llmService } from '../llm';
 import { runPlanner } from './planner';
 import { runSpecialist } from './specialist';
@@ -150,8 +150,8 @@ function mergeDataFindings(accumulated: DataFindings, incoming?: DataFindings): 
  * Returns true if the step is a dashboard-creation/editing step.
  * These are routed to the dedicated dashboard agent instead of the generic specialist.
  */
-function isDashboardStep(step: PlanStep): boolean {
-    return step.toolCategories.includes('dashboards');
+function isDashboardStep(step: PlanStep, intent: AgentPlan['intent']): boolean {
+    return intent === 'build' && step.toolCategories.includes('dashboards');
 }
 
 /** Data-source categories that should never be mixed with dashboards in one step. */
@@ -220,6 +220,10 @@ export function sanitisePlan(
     enabledCategories: ToolCategory[] = Object.keys(TOOL_CATEGORIES) as ToolCategory[],
     requestText = '',
 ): AgentPlan {
+    if (plan.intent === 'read') {
+        return plan;
+    }
+
     // ─── Pass 1: split mixed data+dashboard steps ───────────────────────────────
     const split: PlanStep[] = [];
     let splitCount = 0;
@@ -350,7 +354,10 @@ export async function runOrchestration(
     maxIterations: number,
     signal: AbortSignal,
     toolsConfig: ToolsConfig | undefined,
-    onUpdate: (update: OrchestrationUpdate) => void
+    onUpdate: (update: OrchestrationUpdate) => void,
+    nativeResponses = false,
+    readOnly = false,
+    directCopilot = false
 ): Promise<string> {
     const userMessages = messages.filter(m => m.role === 'user');
     const userMessage = userMessages[userMessages.length - 1]?.content ?? '';
@@ -362,8 +369,10 @@ export async function runOrchestration(
     // references (e.g. "it" → the Loki service from an earlier turn). Then sanitise
     // to enforce structural rules in code: split mixed steps and inject a data step
     // for any lone dashboard step so the dashboard agent always has validated queries.
-    const rawPlan: AgentPlan = await runPlanner(userMessage, context, enabledCategories, conversationDigest);
-    const plan = sanitisePlan(rawPlan, enabledCategories, `${userMessage}\n${conversationDigest}`);
+    const rawPlan: AgentPlan = await runPlanner(userMessage, context, enabledCategories, conversationDigest, directCopilot, signal);
+    const plan = sanitisePlan(readOnly ? { ...rawPlan, intent: 'read' } : rawPlan,
+        enabledCategories, `${userMessage}\n${conversationDigest}`);
+    const tools = plan.intent === 'read' ? filterReadOnlyTools(allTools) : allTools;
     onUpdate({ type: 'plan', plan });
 
     if (signal.aborted) {
@@ -389,8 +398,9 @@ export async function runOrchestration(
             modelType,
             signal,
             mcpClient,
-            allTools,
-            maxIterations
+            tools,
+            maxIterations,
+            nativeResponses
         );
 
         onUpdate({ type: 'final', content: result });
@@ -413,7 +423,7 @@ export async function runOrchestration(
 
         const waveResults = await Promise.allSettled(
             wave.map(async step => {
-                if (isDashboardStep(step)) {
+                if (isDashboardStep(step, plan.intent)) {
                     // Infer the required datasource type from the step description and
                     // conversation. This hint is forwarded into the dashboard agent so that
                     // when the upstream specialist produced no validated queries (empty
@@ -437,7 +447,7 @@ export async function runOrchestration(
                         userMessage,
                         context,
                         enrichedFindings,
-                        allTools,
+                        tools,
                         mcpClient,
                         Math.min(maxIterations * 2, 100),
                         signal,
@@ -447,6 +457,7 @@ export async function runOrchestration(
                         dashHint,
                         conversationDigest,
                         extractSchemaCapabilityFromContext(context),
+                        nativeResponses,
                     );
                 }
 
@@ -455,13 +466,14 @@ export async function runOrchestration(
                     step,
                     userMessage,
                     context,
-                    allTools,
+                    tools,
                     mcpClient,
                     maxIterations,
                     signal,
                     (stepId, toolExecutions) => {
                         onUpdate({ type: 'step_update', stepId, toolExecutions });
-                    }
+                    },
+                    nativeResponses
                 );
             })
         );
@@ -504,7 +516,12 @@ export async function runOrchestration(
     }
 
     // Step 4: Synthesise
-    const finalContent = await runSynthesiser(userMessage, allResults, modelType);
+    const synthesisRequest = readOnly && rawPlan.intent === 'build'
+        ? `${userMessage}\n\nPrepare an unsaved dashboard draft. List proposed panel changes and exact queries. ` +
+            `Separate validated queries from untested suggestions. Never claim a dashboard was saved. ` +
+            `Validated query findings: ${JSON.stringify(collectedFindings)}`
+        : userMessage;
+    const finalContent = await runSynthesiser(synthesisRequest, allResults, modelType, directCopilot, signal);
     onUpdate({ type: 'final', content: finalContent });
 
     return finalContent;

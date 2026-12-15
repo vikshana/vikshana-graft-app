@@ -23,6 +23,8 @@ jest.mock('@grafana/ui', () => ({
     Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
 
+jest.mock('@grafana/runtime', () => ({ config: { appSubUrl: '' } }));
+
 jest.mock('@emotion/css', () => ({
     css: (...args: any[]) => args.join(' '),
 }));

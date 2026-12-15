@@ -7,28 +7,33 @@ services:
       context: .
       args:
         grafana_image: ${GRAFANA_IMAGE:-grafana-enterprise}
-        grafana_version: ${GRAFANA_VERSION:-12.3.0}
+        grafana_version: ${GRAFANA_VERSION:-13.0.2}
         development: ${DEVELOPMENT:-false}
         anonymous_auth_enabled: ${ANONYMOUS_AUTH_ENABLED:-true}
     ports:
-      - 3000:3000/tcp
-      - 2345:2345/tcp # delve
+      - '127.0.0.1:${GRAFANA_PORT:-3000}:${GRAFANA_PORT:-3000}/tcp'
+      - '127.0.0.1:2345:2345/tcp' # delve
     security_opt:
       - 'apparmor:unconfined'
       - 'seccomp:unconfined'
     cap_add:
       - SYS_PTRACE
     volumes:
+      - ./grafana.ini:/etc/grafana/grafana.ini:ro
       - ../dist:/var/lib/grafana/plugins/vikshana-graft-app
       - ../provisioning:/etc/grafana/provisioning
+      - ../tests/fixtures/dashboards:/var/lib/grafana/fixture-dashboards:ro
       - ..:/root/vikshana-graft-app
 
     environment:
       NODE_ENV: development
+      GRAFT_RESPONSES_URL: "${GRAFT_RESPONSES_URL:-}"
+      GF_SERVER_HTTP_PORT: "${GRAFANA_PORT:-3000}"
+      GF_SERVER_ROOT_URL: "http://127.0.0.1:${GRAFANA_PORT:-3000}/"
       GF_LOG_FILTERS: plugin.vikshana-graft-app:debug
       GF_LOG_LEVEL: debug
       GF_DATAPROXY_LOGGING: 1
-      GF_PLUGINS_PREINSTALL: "grafana-llm-app"
+      GF_PLUGINS_PREINSTALL_SYNC: "grafana-llm-app"
       GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: vikshana-graft-app
       # Configure OTel exporter for the backend
       OTEL_EXPORTER_OTLP_ENDPOINT: otel-lgtm:4317
@@ -51,12 +56,12 @@ services:
     image: grafana/otel-lgtm:latest
     container_name: otel-lgtm
     ports:
-      - "3001:3000" # Grafana (LGTM)
-      - "4317:4317" # OTLP gRPC
-      - "4318:4318" # OTLP HTTP
-      - "3100:3100" # Loki
-      - "9090:9090" # Prometheus
-      - "3200:3200" # Tempo
+      - "127.0.0.1:3001:3000" # Grafana (LGTM)
+      - "127.0.0.1:4317:4317" # OTLP gRPC
+      - "127.0.0.1:4318:4318" # OTLP HTTP
+      - "127.0.0.1:3100:3100" # Loki
+      - "127.0.0.1:9090:9090" # Prometheus
+      - "127.0.0.1:3200:3200" # Tempo
     volumes:
       # Mount Docker logs for collection
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
@@ -74,7 +79,7 @@ services:
       - ../provisioning/alloy-config.alloy:/etc/alloy/config.alloy:ro
     command: run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
     ports:
-      - "12345:12345" # Alloy UI
+      - "127.0.0.1:12345:12345" # Alloy UI
     depends_on:
       - otel-lgtm
 

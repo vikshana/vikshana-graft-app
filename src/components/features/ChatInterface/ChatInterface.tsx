@@ -25,7 +25,9 @@ import type { Message, ToolExecution, StepToolExecutions } from '../../../types/
 import { contextService, UserContext, DataSourceContext, DashboardContext, DashboardSchemaCapability } from '../../../services/context';
 import { chatHistoryService } from '../../../services/chatHistory';
 import { truncateMessages } from '../../../services/truncation';
-import { filterTools } from '../../../services/toolFilter';
+import { filterReadOnlyTools, filterTools } from '../../../services/toolFilter';
+import { readOnlyToolClient } from '../../../services/toolUtils';
+import { chatMarkdown } from './chatMarkdown';
 import { runOrchestration } from '../../../services/agents/orchestrator';
 import type { OrchestrationUpdate } from '../../../services/agents/types';
 import type { ToolsConfig } from '../../../types/settings.types';
@@ -96,6 +98,13 @@ const normalizeMarkdown = (content: string): string => {
   return content.replace(/\n\n+/g, '\n');
 };
 
+const investigationWindows = [
+  { value: 'now-15m', label: 'Last 15 minutes' },
+  { value: 'now-1h', label: 'Last hour' },
+  { value: 'now-6h', label: 'Last 6 hours' },
+  { value: 'now-24h', label: 'Last 24 hours' },
+];
+
 const formatContext = (
   dashboard: DashboardContext,
   user: UserContext,
@@ -104,13 +113,14 @@ const formatContext = (
   grafanaVersion?: string,
   dashboardSchema?: DashboardSchemaCapability,
   panelOverride?: Readonly<PluginExtensionPanelContext>,
+  scope?: { datasource: string; from: string; to: string },
 ): string => {
   const lines: string[] = [];
 
   // Role + scope (critical instructions near top)
   lines.push(
     `You are Graft, an AI assistant embedded in Grafana. ` +
-    `You help users query metrics and logs, build and edit dashboards, and understand their observability data. ` +
+    `You help users query metrics and logs, draft dashboards, and understand their observability data. ` +
     `If a request is unrelated to Grafana, metrics, logs, or dashboards, politely decline.`
   );
   lines.push('');
@@ -179,33 +189,16 @@ const formatContext = (
   lines.push('- Loki: LogQL. Call list_loki_label_names/values to discover labels before querying.');
   lines.push('- Time ranges: use Grafana relative format ("now-1h" / "now"). Default to last 1 hour unless the user specifies otherwise.');
 
-  // Dashboard editing — aligned with v1 quality rules (see dashboardAgent.ts buildV1DashboardRules)
-  lines.push('');
-  lines.push('Dashboard editing:');
-  lines.push(
-    `- To modify an existing dashboard: call get_dashboard_by_uid first, then call update_dashboard with the modified JSON.`
-  );
-  lines.push(
-    `- To create a new dashboard: follow the skeleton → get-UID → add-all-panels-in-one-call process. ` +
-    `First call update_dashboard with a minimal skeleton (title, uid: "", id: null, empty panels array, schemaVersion: 38). ` +
-    `Then call get_dashboard_by_uid to get the assigned UID. ` +
-    `Then build ALL panels at once and call update_dashboard a single time with the complete panels array.`
-  );
-  lines.push(
-    `- Panel quality: set fieldConfig.defaults.unit for every data panel (e.g. "s", "bytes", "reqps", "percent"). ` +
-    `Set thresholds on stat/gauge panels (null→green, warning→orange, critical→red). ` +
-    `Set a description on every panel. Group related panels into rows using type:"row" panels.`
-  );
-  lines.push(
-    `- Template variables: where labels are known, add query variables to templating.list ` +
-    `(e.g. label_values(up, job)) with includeAll:true. Use \${var:regex} in matchers.`
-  );
-  lines.push(
-    `- Only confirm the dashboard UID with the user if they reference an existing dashboard by name and you cannot determine its UID from context.`
-  );
-  lines.push(
-    `- Dashboard links: when referencing a created or modified dashboard, always render its UID as a markdown link: [Open dashboard](/d/{uid}). Never leave a UID as bare text.`
-  );
+  if (scope) {
+    lines.push(`Selected investigation scope: ${scope.from} to ${scope.to}.`);
+    if (scope.datasource) {
+      lines.push(`Selected datasource UID: ${scope.datasource}.`);
+    }
+    lines.push('Use this scope unless the user requests a different one. State any change to the datasource or time range.');
+  }
+  lines.push('Graft is read-only. Never claim to save or modify Grafana resources.');
+  lines.push('If the user requests a dashboard change, present an unsaved draft. For each panel, give its title, exact query, evidence of validation, and purpose. For an existing dashboard, list the proposed changes. Label any untested query.');
+  lines.push('When referencing an existing dashboard, link to it as [Open dashboard](/d/{uid}).');
 
   // Panel context — injected when the user launched Graft from a specific panel
   if (panelOverride) {
@@ -303,12 +296,29 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const styles = useStyles2(getStyles);
   const theme = useTheme2();
   const [input, setInput] = useState('');
+  const [selectedDatasource, setSelectedDatasource] = useState<string>();
+  const [selectedWindow, setSelectedWindow] = useState('');
+  const from = panelContext?.timeRange.from ?? exploreContext?.from ?? 'now-1h';
+  const to = panelContext?.timeRange.to ?? exploreContext?.to ?? 'now';
+  const launchFrom = typeof from === 'string' ? from : from.toISOString();
+  const launchTo = typeof to === 'string' ? to : to.toISOString();
+  const scope = {
+    datasource: selectedDatasource ?? panelContext?.targets?.[0]?.datasource?.uid ?? exploreContext?.dsUid ?? '',
+    from: selectedWindow || launchFrom,
+    to: selectedWindow ? 'now' : launchTo,
+  };
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const [isListening, setIsListening] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState<string | undefined>();
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
+  const [copyChatStatus, setCopyChatStatus] = useState<'copied' | 'failed'>();
+  useEffect(() => {
+    if (!copyChatStatus) { return; }
+    const timer = window.setTimeout(() => setCopyChatStatus(undefined), 2500);
+    return () => window.clearTimeout(timer);
+  }, [copyChatStatus]);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [messageToDelete, setMessageToDelete] = useState<number | null>(null);
   const navigate = useNavigate();
@@ -316,6 +326,8 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
   const processedPromptRef = useRef<string | null>(null);
   const thinkingStartTimeRef = useRef<number | null>(null);
   // Tracks the latest messages array without creating a render dependency.
@@ -326,8 +338,32 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const [previewAttachment, setPreviewAttachment] = useState<{ name: string; content: string; type: 'image' | 'text'; mimeType?: string } | null>(null);
 
   // Use custom hooks - check LLM plugin health and model availability
-  const { llmConfigured, llmHealthy, standardAvailable, thinkingAvailable, toolsConfig, maxToolIterations, isLoading: settingsLoading } = usePluginSettings();
+  const { llmConfigured, llmHealthy, standardAvailable, thinkingAvailable, toolsConfig, maxToolIterations, nativeResponses, directCopilot, error: settingsError, isLoading: settingsLoading } = usePluginSettings();
+  const scopeControls = (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: theme.spacing(1), padding: theme.spacing(1) }}>
+      {panelContext && <span>{panelContext.dashboard.title} / {panelContext.title}</span>}
+      <label>
+        Datasource{' '}
+        <select value={scope.datasource} onChange={event => setSelectedDatasource(event.target.value)} disabled={isLoading}>
+          <option value="">Auto</option>
+          {(contextService.getDataSources() ?? []).map(ds => <option value={ds.uid} key={ds.uid}>{ds.name}</option>)}
+        </select>
+      </label>
+      <label>
+        Time range{' '}
+        <select value={selectedWindow} onChange={event => setSelectedWindow(event.target.value)} disabled={isLoading}>
+          <option value="">{panelContext || exploreContext ? `From Grafana (${launchFrom} to ${launchTo})` : 'Default (last hour)'}</option>
+          {investigationWindows.map(window => <option value={window.value} key={window.value}>{window.label}</option>)}
+        </select>
+      </label>
+    </div>
+  );
   const llmReady = llmConfigured && llmHealthy;
+  const modelUnavailableMessage = directCopilot ? settingsError : (
+    <>The Grafana LLM plugin is not responding. See the{' '}
+      <a href="/plugins/grafana-llm-app" style={{ textDecoration: 'underline' }}>LLM plugin configuration</a>.
+    </>
+  );
   const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const {
@@ -345,7 +381,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   useEffect(() => {
     if (mcpEnabled && mcpClient) {
       mcpClient.listTools().then((response) => {
-        const tools = filterTools(mcp.convertToolsToOpenAI(response.tools), toolsConfig);
+        const tools = filterReadOnlyTools(filterTools(mcp.convertToolsToOpenAI(response.tools), toolsConfig));
         setMcpTools(tools);
       }).catch(() => {
         // MCP tools loading failed - continue without tools
@@ -659,7 +695,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
       const dataSources = contextService.getDataSources();
       const { version: grafanaVersion, dashboardSchema } = contextService.getBuildInfo();
 
-      const context = formatContext(dashboard, user, dataSources, toolsConfig, grafanaVersion, dashboardSchema, panelContext);
+      const context = formatContext(dashboard, user, dataSources, toolsConfig, grafanaVersion, dashboardSchema, panelContext, scope);
 
       // Create a placeholder message for the assistant
       const assistantMessage: Message = { role: 'assistant', content: '' };
@@ -704,12 +740,13 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
 
       // Route through the multi-agent orchestrator when MCP tools are available;
       // fall back to the single-agent loop otherwise.
-      if (mcpClient && mcpTools.length > 0) {
+      const chatTools = mcpClient ? readOnlyToolClient(mcpClient) : null;
+      if (chatTools && mcpTools.length > 0) {
         await runOrchestration(
           truncatedMessages,
           context,
           mcpTools,
-          mcpClient,
+          chatTools,
           modelType,
           maxToolIterations,
           controller.signal,
@@ -795,7 +832,10 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
             } else if (update.type === 'final' && update.content !== undefined) {
               updateAssistantMessage(update.content, finalToolExecutions);
             }
-          }
+          },
+          nativeResponses,
+          true,
+          directCopilot
         );
       } else {
         await llmService.chat(
@@ -804,9 +844,10 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
           updateAssistantMessage,
           modelType,
           controller.signal,
-          mcpClient,
+          chatTools,
           mcpTools,
-          maxToolIterations
+          maxToolIterations,
+          nativeResponses
         );
       }
 
@@ -921,7 +962,7 @@ ${input} `
       const user = contextService.getUserContext();
       const dataSources = contextService.getDataSources();
       const { version: grafanaVersion, dashboardSchema } = contextService.getBuildInfo();
-      const context = formatContext(dashboard, user, dataSources, toolsConfig, grafanaVersion, dashboardSchema, panelContext);
+      const context = formatContext(dashboard, user, dataSources, toolsConfig, grafanaVersion, dashboardSchema, panelContext, scope);
       const assistantMessage: Message = { role: 'assistant', content: '' };
       setMessages((prev) => [...prev, assistantMessage]);
 
@@ -960,7 +1001,7 @@ ${input} `
           };
           return updated;
         });
-      }, modelType, controller.signal);
+      }, modelType, controller.signal, undefined, undefined, undefined, directCopilot);
 
       // Save chat to history after completion
       const finalAssistantMessage: Message = {
@@ -1082,14 +1123,11 @@ ${input} `
               {/* LLM Plugin unhealthy warning banner */}
               {!settingsLoading && llmConfigured && !llmHealthy && (
                 <Alert
-                  title="LLM Plugin Unavailable"
+                  title={directCopilot ? "Direct Copilot unavailable" : "LLM Plugin Unavailable"}
                   severity="error"
                   style={{ marginBottom: '16px' }}
                 >
-                  The Grafana LLM plugin is not responding. Please check the{' '}
-                  <a href="/plugins/grafana-llm-app" style={{ textDecoration: 'underline' }}>
-                    LLM plugin configuration
-                  </a>.
+                  {modelUnavailableMessage}
                 </Alert>
               )}
 
@@ -1106,6 +1144,7 @@ ${input} `
                 </div>
               )}
 
+              {scopeControls}
               <TextArea
                 data-testid="chat-input"
                 value={input}
@@ -1222,6 +1261,18 @@ ${input} `
               Graft AI Assistant
             </div>
             <div className={styles.headerRight}>
+              <Button variant="secondary" fill="outline" disabled={isLoading || messages.length === 0}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(chatMarkdown(messages));
+                    setCopyChatStatus('copied');
+                  } catch {
+                    setCopyChatStatus('failed');
+                  }
+                }}
+              >
+                <span aria-live="polite">{copyChatStatus === 'copied' ? 'Chat copied' : copyChatStatus === 'failed' ? 'Copy failed' : 'Copy chat'}</span>
+              </Button>
               <Button variant="secondary" fill="outline" onClick={() => navigate('history')} data-testid="history-button">
                 Previous Conversations
                 <Icon name="arrow-right" style={{ marginLeft: '8px' }} />
@@ -1412,14 +1463,11 @@ ${input} `
             {/* LLM Plugin unhealthy warning banner */}
             {!settingsLoading && llmConfigured && !llmHealthy && (
               <Alert
-                title="LLM Plugin Unavailable"
+                title={directCopilot ? "Direct Copilot unavailable" : "LLM Plugin Unavailable"}
                 severity="error"
                 style={{ marginBottom: '8px' }}
               >
-                The Grafana LLM plugin is not responding. Please check the{' '}
-                <a href="/plugins/grafana-llm-app" style={{ textDecoration: 'underline' }}>
-                  LLM plugin configuration
-                </a>.
+                {modelUnavailableMessage}
               </Alert>
             )}
             {selectedFiles.length > 0 && (
@@ -1434,9 +1482,10 @@ ${input} `
                 ))}
               </div>
             )}<div className={styles.disclaimer}>
-              Graft can make mistakes. Please double-check responses.
+              Graft is read-only. Make sure that its answers match the evidence.
             </div>
             <div className={`${styles.inputWrapper} ${isLoading ? styles.inputWrapperLoading : ''} `}>
+              {scopeControls}
               <TextArea
                 data-testid="chat-input"
                 value={input}

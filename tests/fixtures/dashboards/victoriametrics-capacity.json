@@ -1,0 +1,41 @@
+{
+  "uid": "victoriametrics-capacity",
+  "title": "VictoriaMetrics Capacity",
+  "tags": [
+    "victoriametrics",
+    "assistant-fixture"
+  ],
+  "schemaVersion": 38,
+  "version": 1,
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Sample collection rate",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus-otel-lgtm"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus-otel-lgtm"
+          },
+          "expr": "sum(rate(prometheus_tsdb_head_samples_appended_total[5m]))"
+        }
+      ]
+    }
+  ]
+}

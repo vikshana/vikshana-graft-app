@@ -1,4 +1,5 @@
 import { llm } from '@grafana/llm';
+import { createModelChat } from '../modelChat';
 import type { ToolExecution } from '../../types/llm.types';
 import {
     PlanStep, SpecialistResult, DataFindings, LokiFindings, PrometheusFindings,
@@ -6,7 +7,7 @@ import {
     PanelThreshold,
 } from './types';
 import { TOOL_CATEGORIES } from '../toolFilter';
-import { normalizeToolArgs } from '../toolUtils';
+import { inspectToolCall, limitToolResult, normalizeToolArgs } from '../toolUtils';
 
 const SETTINGS_PATH = '/plugins/vikshana-graft-app';
 
@@ -16,26 +17,6 @@ function findLastIndex<T>(arr: T[], predicate: (item: T) => boolean): number {
         if (predicate(arr[i])) { return i; }
     }
     return -1;
-}
-
-/**
- * Tools whose results must be preserved verbatim and never compressed.
- * These tools produce structured data that is passed directly as input
- * to the next tool call (e.g. get_dashboard_by_uid → update_dashboard).
- */
-const NO_COMPRESS_TOOLS = new Set([
-    'get_dashboard_by_uid',
-    'get_dashboard_panel_queries',
-    'get_dashboard_property',
-    'get_dashboard_summary',
-]);
-
-function compressToolResult(toolName: string, rawContent: string): string {
-    if (NO_COMPRESS_TOOLS.has(toolName)) {
-        return rawContent;
-    }
-    const preview = rawContent.length > 300 ? rawContent.slice(0, 300) + '...' : rawContent;
-    return `[${toolName} result processed — summary: ${preview}]`;
 }
 
 function scopeTools(allTools: any[], categories: string[]): any[] {
@@ -376,9 +357,12 @@ export async function runSpecialist(
     mcpClient: any,
     maxIterations: number,
     signal: AbortSignal,
-    onUpdate: (stepId: string, toolExecutions: ToolExecution[]) => void
+    onUpdate: (stepId: string, toolExecutions: ToolExecution[]) => void,
+    nativeResponses = false
 ): Promise<SpecialistResult> {
+    const complete = createModelChat(nativeResponses, signal);
     const scopedTools = scopeTools(allTools, step.toolCategories);
+    const allowedTools = new Set(scopedTools.map(tool => tool.function?.name));
     const dataOutputNote = buildDataOutputNote(step.toolCategories);
 
     const systemPrompt = `You are a specialist agent inside Graft, an AI assistant for Grafana.
@@ -407,7 +391,7 @@ If a tool returns an error, explain what failed briefly and continue if possible
     const queryToolName = isLokiStep ? 'query_loki_logs' : isPrometheusStep ? 'query_prometheus' : null;
 
     try {
-        let response = await llm.chatCompletions({
+        let response = await complete({
             model: llm.Model.BASE,
             messages: llmMessages,
             tools: scopedTools.length > 0 ? scopedTools : undefined,
@@ -442,13 +426,16 @@ If a tool returns an error, explain what failed briefly and continue if possible
                     if (!mcpClient) {
                         throw new Error('MCP client not available');
                     }
+                    if (!allowedTools.has(toolCall.function.name)) {
+                        throw new Error('Tool is not available for this step');
+                    }
                     const args = normalizeToolArgs(JSON.parse(toolCall.function.arguments));
-                    const result = await mcpClient.callTool({ name: toolCall.function.name, arguments: args });
-                    rawResult = JSON.stringify(result.content);
+                    const result = await inspectToolCall(mcpClient, { name: toolCall.function.name, arguments: args }, toolExecutions[toolExecutions.length - 1]);
+                    rawResult = JSON.stringify(result.content ?? null);
 
                     llmMessages.push({
                         role: 'tool',
-                        content: rawResult,
+                        content: limitToolResult(rawResult),
                         tool_call_id: toolCall.id,
                     });
 
@@ -478,7 +465,7 @@ If a tool returns an error, explain what failed briefly and continue if possible
                     rawResult = `Error: ${err.message}`;
                     llmMessages.push({
                         role: 'tool',
-                        content: rawResult,
+                        content: limitToolResult(rawResult),
                         tool_call_id: toolCall.id,
                     });
 
@@ -495,26 +482,11 @@ If a tool returns an error, explain what failed briefly and continue if possible
                 onUpdate(step.id, toolExecutions.map(t => ({ ...t })));
             }
 
-            // Compress prior tool results before the next LLM call
-            for (const toolCall of toolCalls) {
-                const msgIdx = findLastIndex(
-                    llmMessages,
-                    (m: any) => m.role === 'tool' && m.tool_call_id === toolCall.id
-                );
-                if (msgIdx !== -1) {
-                    const originalContent = llmMessages[msgIdx].content;
-                    llmMessages[msgIdx] = {
-                        ...llmMessages[msgIdx],
-                        content: compressToolResult(toolCall.function.name, originalContent),
-                    };
-                }
-            }
-
             if (signal.aborted) {
                 throw new Error('Aborted');
             }
 
-            response = await llm.chatCompletions({
+            response = await complete({
                 model: llm.Model.BASE,
                 messages: llmMessages,
                 tools: scopedTools.length > 0 ? scopedTools : undefined,
@@ -536,7 +508,7 @@ If a tool returns an error, explain what failed briefly and continue if possible
             if (!looksLikeJson && !signal.aborted) {
                 try {
                     const schema = step.toolCategories.includes('loki') ? LOKI_OUTPUT_SCHEMA : PROMETHEUS_OUTPUT_SCHEMA;
-                    const jsonResponse = await llm.chatCompletions({
+                    const jsonResponse = await complete({
                         model: llm.Model.BASE,
                         messages: [
                             ...llmMessages,

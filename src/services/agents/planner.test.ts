@@ -20,6 +20,7 @@ describe('runPlanner', () => {
 
     it('returns a simple plan for a single-category request', async () => {
         const plan = {
+            intent: 'read',
             complexity: 'simple',
             reasoning: 'Single metric query.',
             steps: [{ id: 'step_1', description: 'Query CPU usage', toolCategories: ['prometheus'], dependsOn: [] }],
@@ -28,6 +29,7 @@ describe('runPlanner', () => {
 
         const result = await runPlanner('show me CPU usage', '', ['prometheus', 'loki']);
 
+        expect(result.intent).toBe('read');
         expect(result.complexity).toBe('simple');
         expect(result.steps).toHaveLength(1);
         expect(result.steps[0].toolCategories).toContain('prometheus');
@@ -35,6 +37,7 @@ describe('runPlanner', () => {
 
     it('returns a complex multi-step plan with dependsOn populated', async () => {
         const plan = {
+            intent: 'build',
             complexity: 'complex',
             reasoning: 'Needs data fetch then dashboard creation.',
             steps: [
@@ -58,6 +61,7 @@ describe('runPlanner', () => {
 
     it('uses only Model.BASE — never Model.LARGE', async () => {
         mockChatCompletions.mockResolvedValue(makePlanResponse({
+            intent: 'read',
             complexity: 'simple',
             reasoning: 'test',
             steps: [{ id: 'step_1', description: 'test', toolCategories: ['prometheus'], dependsOn: [] }],
@@ -75,6 +79,7 @@ describe('runPlanner', () => {
         // cannot make valid toolCategories assignments. This is a structural contract,
         // not a prose-wording check.
         mockChatCompletions.mockResolvedValue(makePlanResponse({
+            intent: 'read',
             complexity: 'simple',
             reasoning: 'test',
             steps: [{ id: 'step_1', description: 'test', toolCategories: ['loki'], dependsOn: [] }],
@@ -86,6 +91,7 @@ describe('runPlanner', () => {
         const allContent = call.messages.map((m: any) => m.content ?? '').join('\n');
         expect(allContent).toContain('loki');
         expect(allContent).toContain('prometheus');
+        expect(allContent).toContain('intent');
     });
 
     it('includes the conversation digest text verbatim so the model can resolve references', async () => {
@@ -93,6 +99,7 @@ describe('runPlanner', () => {
         // conversation text to resolve references like "it" or "those services".
         // We assert on the digest content, not the section heading.
         mockChatCompletions.mockResolvedValue(makePlanResponse({
+            intent: 'build',
             complexity: 'complex',
             reasoning: 'follow-up dashboard',
             steps: [
@@ -116,6 +123,7 @@ describe('runPlanner', () => {
 
     it('omits the conversation block when no digest is provided', async () => {
         mockChatCompletions.mockResolvedValue(makePlanResponse({
+            intent: 'read',
             complexity: 'simple',
             reasoning: 'test',
             steps: [{ id: 'step_1', description: 'test', toolCategories: ['loki'], dependsOn: [] }],
@@ -128,46 +136,44 @@ describe('runPlanner', () => {
         expect(userContent).not.toContain('Recent conversation');
     });
 
-    it('falls back to simple plan on malformed JSON from model', async () => {
+    it('reports an error when the model returns malformed JSON', async () => {
         mockChatCompletions.mockResolvedValue({
             choices: [{ message: { content: 'this is not json {{{' } }],
         });
 
-        const result = await runPlanner('test request', '', ['prometheus']);
-
-        expect(result.complexity).toBe('simple');
-        expect(result.steps).toHaveLength(1);
+        await expect(runPlanner('test request', '', ['prometheus']))
+            .rejects.toThrow('Could not create a valid plan');
     });
 
-    it('falls back to simple plan on empty choices', async () => {
+    it('reports an error when the model returns empty choices', async () => {
         mockChatCompletions.mockResolvedValue({ choices: [] });
 
-        const result = await runPlanner('test request', '', ['loki']);
-
-        expect(result.complexity).toBe('simple');
+        await expect(runPlanner('test request', '', ['loki']))
+            .rejects.toThrow('Could not create a valid plan');
     });
 
-    it('falls back to simple plan when model throws', async () => {
+    it('reports an error when the model request fails', async () => {
         mockChatCompletions.mockRejectedValue(new Error('LLM unavailable'));
 
-        const result = await runPlanner('test request', '', ['prometheus']);
-
-        expect(result.complexity).toBe('simple');
+        await expect(runPlanner('test request', '', ['prometheus']))
+            .rejects.toThrow('Could not create a valid plan');
     });
 
-    it('falls back to simple plan when plan has no steps', async () => {
+    it('reports an error when the plan has no steps', async () => {
         mockChatCompletions.mockResolvedValue(makePlanResponse({
+            intent: 'build',
             complexity: 'complex',
             reasoning: 'bad plan',
             steps: [],
         }));
 
-        const result = await runPlanner('test', '', ['prometheus']);
-        expect(result.complexity).toBe('simple');
+        await expect(runPlanner('test', '', ['prometheus']))
+            .rejects.toThrow('Could not create a valid plan');
     });
 
     it('strips markdown code fences from model response', async () => {
         const plan = {
+            intent: 'read',
             complexity: 'simple',
             reasoning: 'Direct.',
             steps: [{ id: 'step_1', description: 'Query', toolCategories: ['prometheus'], dependsOn: [] }],

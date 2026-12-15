@@ -125,14 +125,13 @@ describe('runSpecialist', () => {
         expect(result.status).toBe('success');
     });
 
-    it('compresses prior tool results before the next LLM call', async () => {
+    it('passes the complete result to the next model call when it fits', async () => {
         const toolCall = makeToolCall('query_prometheus', 'tc1');
+        const content = [{ type: 'text', text: 'A'.repeat(500) + ' job=payments instance=api-2' }];
         mockChatCompletions
             .mockResolvedValueOnce(makeResponse('', [toolCall]))
             .mockResolvedValueOnce(makeResponse('Done.'));
-        mockMcpClient.callTool.mockResolvedValue({
-            content: [{ type: 'text', text: 'A'.repeat(500) }],
-        });
+        mockMcpClient.callTool.mockResolvedValue({ content });
 
         await runSpecialist(
             makeStep(),
@@ -145,13 +144,9 @@ describe('runSpecialist', () => {
             onUpdate
         );
 
-        // Second chatCompletions call should have compressed tool message, not full 500-char result
         const secondCallMessages = mockChatCompletions.mock.calls[1][0].messages;
         const toolMsg = secondCallMessages.find((m: any) => m.role === 'tool' && m.tool_call_id === 'tc1');
-        expect(toolMsg).toBeDefined();
-        expect(toolMsg.content).toContain('[query_prometheus result processed');
-        // The compressed form should be much shorter than the raw 500-char result
-        expect(toolMsg.content.length).toBeLessThan(400);
+        expect(toolMsg?.content).toBe(JSON.stringify(content));
     });
 
     it('returns error result when mcpClient.callTool throws', async () => {
@@ -584,6 +579,8 @@ describe('runSpecialist', () => {
 
 describe('extractQueryMeta — presentation metadata in parseDataFindings', () => {
     // Re-use the module-level mockChatCompletions (declared at the top of the file)
+    const lokiTools = [{ type: 'function', function: { name: 'query_loki_logs' } }];
+    const prometheusTools = [{ type: 'function', function: { name: 'query_prometheus' } }];
     let mockMcpClientLoki: { callTool: jest.Mock };
     const onUpdate = jest.fn();
 
@@ -637,7 +634,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makeStep({ toolCategories: ['loki'] }), 'query', '', [], mockMcpClientLoki as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makeStep({ toolCategories: ['loki'] }), 'query', '', lokiTools, mockMcpClientLoki as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.loki?.validatedQueries[0].suggestedViz).toBe('timeseries');
         expect(result.dataFindings?.loki?.validatedQueries[0].unit).toBe('reqps');
     });
@@ -662,7 +659,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makePromStep(), 'query', '', [], promMcp as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makePromStep(), 'query', '', prometheusTools, promMcp as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.prometheus?.validatedQueries[0].suggestedViz).toBeUndefined();
         expect(result.dataFindings?.prometheus?.validatedQueries[0].unit).toBe('reqps');
     });
@@ -686,7 +683,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makePromStep(), 'query', '', [], promMcp as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makePromStep(), 'query', '', prometheusTools, promMcp as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.prometheus?.validatedQueries[0].metricType).toBeUndefined();
     });
 
@@ -711,7 +708,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makePromStep(), 'query', '', [], promMcp as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makePromStep(), 'query', '', prometheusTools, promMcp as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.prometheus?.validatedQueries[0].thresholds).toEqual(thresholds);
     });
 
@@ -734,7 +731,7 @@ describe('extractQueryMeta — presentation metadata in parseDataFindings', () =
             ]))
             .mockResolvedValueOnce(makeResponse(findings));
 
-        const result = await runSpecialist(makePromStep(), 'query', '', [], promMcp as any, 10, new AbortController().signal, onUpdate);
+        const result = await runSpecialist(makePromStep(), 'query', '', prometheusTools, promMcp as any, 10, new AbortController().signal, onUpdate);
         expect(result.dataFindings?.prometheus?.validatedQueries[0].thresholds).toBeUndefined();
     });
 });

@@ -1,22 +1,15 @@
 import { llm } from '@grafana/llm';
+import { createModelChat } from './modelChat';
 
 // Import types from centralized location
 import type { Message, ToolExecution } from '../types/llm.types';
-import { normalizeToolArgs } from './toolUtils';
+import { inspectToolCall, limitToolResult, normalizeToolArgs } from './toolUtils';
 
 // Re-export types for backward compatibility
 export type { ToolExecution };
 
 const SETTINGS_PATH = '/plugins/vikshana-graft-app';
 const DEFAULT_MAX_ITERATIONS = 10;
-
-/** findLastIndex polyfill — Array.prototype.findLastIndex requires ES2023 */
-function findLastIndex<T>(arr: T[], predicate: (item: T) => boolean): number {
-    for (let i = arr.length - 1; i >= 0; i--) {
-        if (predicate(arr[i])) { return i; }
-    }
-    return -1;
-}
 
 export const llmService = {
     async chat(
@@ -27,8 +20,12 @@ export const llmService = {
         signal?: AbortSignal,
         mcpClient?: any,
         tools?: any[],
-        maxToolIterations: number = DEFAULT_MAX_ITERATIONS
+        maxToolIterations: number = DEFAULT_MAX_ITERATIONS,
+        nativeResponses = false
     ): Promise<string> {
+        const complete = createModelChat(nativeResponses, signal);
+        const allowedTools = new Set(tools?.map(tool => tool.function?.name));
+
         // Filter out assistant messages with no content and no tool_calls (e.g. placeholder messages)
         const validMessages = messages.filter(m =>
             !(m.role === 'assistant' && !m.content && !m.tool_calls?.length)
@@ -99,7 +96,7 @@ export const llmService = {
         }
 
         try {
-            const response = await llm.chatCompletions({
+            const response = await complete({
                 model: modelType === 'thinking' ? llm.Model.LARGE : llm.Model.BASE,
                 messages: llmMessages,
                 tools: tools && tools.length > 0 ? tools : undefined,
@@ -154,16 +151,19 @@ export const llmService = {
                                 throw new Error('MCP Client not available');
                             }
 
+                            if (!allowedTools.has(toolCall.function.name)) {
+                                throw new Error('Tool is not available for this request');
+                            }
+
                             const args = normalizeToolArgs(JSON.parse(toolCall.function.arguments));
-                            const result = await mcpClient.callTool({
+                            const result = await inspectToolCall(mcpClient, {
                                 name: toolCall.function.name,
                                 arguments: args,
-                            });
+                            }, toolExecutions[toolExecutions.length - 1]);
 
-                            // Store the full result — no truncation
                             llmMessages.push({
                                 role: 'tool',
-                                content: JSON.stringify(result.content),
+                                content: limitToolResult(JSON.stringify(result.content ?? null)),
                                 tool_call_id: toolCall.id,
                             });
 
@@ -195,38 +195,13 @@ export const llmService = {
                         }
                     }
 
-                    // Compress prior tool results before the next LLM call to manage
-                    // context window growth. Dashboard-related tools whose results must
-                    // be passed verbatim to the next call (e.g. get_dashboard_by_uid →
-                    // update_dashboard) are excluded from compression.
-                    const NO_COMPRESS = new Set([
-                        'get_dashboard_by_uid',
-                        'get_dashboard_panel_queries',
-                        'get_dashboard_property',
-                        'get_dashboard_summary',
-                        'update_dashboard',
-                    ]);
-                    for (const toolCall of toolCalls) {
-                        if (NO_COMPRESS.has(toolCall.function.name)) { continue; }
-                        const msgIdx = findLastIndex(
-                            llmMessages,
-                            (m: llm.Message) => (m as any).tool_call_id === toolCall.id
-                        );
-                        if (msgIdx !== -1) {
-                            const original = (llmMessages[msgIdx] as any).content as string;
-                            const preview = original.length > 200 ? original.slice(0, 200) + '...' : original;
-                            (llmMessages[msgIdx] as any).content =
-                                `[${toolCall.function.name} result processed — summary: ${preview}]`;
-                        }
-                    }
-
                     // Check abort signal before next LLM call
                     if (signal?.aborted) {
                         throw new Error('Aborted');
                     }
 
                     // Make next request
-                    const nextResponse = await llm.chatCompletions({
+                    const nextResponse = await complete({
                         model: modelType === 'thinking' ? llm.Model.LARGE : llm.Model.BASE,
                         messages: llmMessages,
                         tools: tools && tools.length > 0 ? tools : undefined,
