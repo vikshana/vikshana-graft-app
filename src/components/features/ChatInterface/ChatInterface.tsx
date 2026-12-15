@@ -338,7 +338,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
   const [previewAttachment, setPreviewAttachment] = useState<{ name: string; content: string; type: 'image' | 'text'; mimeType?: string } | null>(null);
 
   // Use custom hooks - check LLM plugin health and model availability
-  const { llmConfigured, llmHealthy, standardAvailable, thinkingAvailable, toolsConfig, maxToolIterations, nativeResponses, isLoading: settingsLoading } = usePluginSettings();
+  const { llmConfigured, llmHealthy, standardAvailable, thinkingAvailable, toolsConfig, maxToolIterations, nativeResponses, directCopilot, error: settingsError, isLoading: settingsLoading } = usePluginSettings();
   const scopeControls = (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: theme.spacing(1), padding: theme.spacing(1) }}>
       {panelContext && <span>{panelContext.dashboard.title} / {panelContext.title}</span>}
@@ -359,6 +359,11 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
     </div>
   );
   const llmReady = llmConfigured && llmHealthy;
+  const modelUnavailableMessage = directCopilot ? settingsError : (
+    <>The Grafana LLM plugin is not responding. See the{' '}
+      <a href="/plugins/grafana-llm-app" style={{ textDecoration: 'underline' }}>LLM plugin configuration</a>.
+    </>
+  );
   const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const {
@@ -829,7 +834,8 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
             }
           },
           nativeResponses,
-          true
+          true,
+          directCopilot
         );
       } else {
         await llmService.chat(
@@ -995,7 +1001,7 @@ ${input} `
           };
           return updated;
         });
-      }, modelType, controller.signal);
+      }, modelType, controller.signal, undefined, undefined, undefined, directCopilot);
 
       // Save chat to history after completion
       const finalAssistantMessage: Message = {
@@ -1117,14 +1123,11 @@ ${input} `
               {/* LLM Plugin unhealthy warning banner */}
               {!settingsLoading && llmConfigured && !llmHealthy && (
                 <Alert
-                  title="LLM Plugin Unavailable"
+                  title={directCopilot ? "Direct Copilot unavailable" : "LLM Plugin Unavailable"}
                   severity="error"
                   style={{ marginBottom: '16px' }}
                 >
-                  The Grafana LLM plugin is not responding. Please check the{' '}
-                  <a href="/plugins/grafana-llm-app" style={{ textDecoration: 'underline' }}>
-                    LLM plugin configuration
-                  </a>.
+                  {modelUnavailableMessage}
                 </Alert>
               )}
 
@@ -1460,14 +1463,11 @@ ${input} `
             {/* LLM Plugin unhealthy warning banner */}
             {!settingsLoading && llmConfigured && !llmHealthy && (
               <Alert
-                title="LLM Plugin Unavailable"
+                title={directCopilot ? "Direct Copilot unavailable" : "LLM Plugin Unavailable"}
                 severity="error"
                 style={{ marginBottom: '8px' }}
               >
-                The Grafana LLM plugin is not responding. Please check the{' '}
-                <a href="/plugins/grafana-llm-app" style={{ textDecoration: 'underline' }}>
-                  LLM plugin configuration
-                </a>.
+                {modelUnavailableMessage}
               </Alert>
             )}
             {selectedFiles.length > 0 && (

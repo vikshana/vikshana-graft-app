@@ -1,4 +1,5 @@
 import { llm } from '@grafana/llm';
+import { createModelChat } from '../modelChat';
 import type { SpecialistResult } from './types';
 
 /**
@@ -44,7 +45,9 @@ function linkifyDashboardUids(text: string): string {
 export async function runSynthesiser(
     userMessage: string,
     results: SpecialistResult[],
-    modelType: 'standard' | 'thinking'
+    modelType: 'standard' | 'thinking',
+    directCopilot = false,
+    signal?: AbortSignal,
 ): Promise<string> {
     const successResults = results.filter(r => r.status === 'success');
     const failedResults = results.filter(r => r.status === 'error');
@@ -92,7 +95,7 @@ ${userMessage}
 Agent results:
 ${resultsSections.join('\n\n')}${dashboardContext}`;
 
-    const response = await llm.chatCompletions({
+    const response = await createModelChat(directCopilot, signal)({
         model: modelType === 'thinking' ? llm.Model.LARGE : llm.Model.BASE,
         messages: [
             { role: 'system', content: systemPrompt },

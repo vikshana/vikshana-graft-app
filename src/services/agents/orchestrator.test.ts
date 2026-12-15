@@ -178,7 +178,7 @@ describe('runOrchestration', () => {
 
             expect(mockRunDashboardAgent).not.toHaveBeenCalled();
             expect(mockRunSynthesiser).toHaveBeenCalledWith(
-                expect.stringContaining('Prepare an unsaved dashboard draft'), expect.any(Array), 'standard',
+                expect.stringContaining('Prepare an unsaved dashboard draft'), expect.any(Array), 'standard', false, expect.any(AbortSignal),
             );
         });
         it('routes data steps to runSpecialist and dashboard step to runDashboardAgent', async () => {
@@ -422,7 +422,7 @@ describe('runOrchestration', () => {
                     expect.objectContaining({ stepId: 'step_1', status: 'error' }),
                     expect.objectContaining({ stepId: 'step_2', status: 'success' }),
                 ]),
-                expect.anything()
+                expect.anything(), false, expect.any(AbortSignal)
             );
             expect(result).toBe('Final synthesised response.');
         });

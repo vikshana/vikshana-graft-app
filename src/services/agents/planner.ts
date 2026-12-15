@@ -1,4 +1,5 @@
 import { llm } from '@grafana/llm';
+import { createModelChat } from '../modelChat';
 import type { AgentPlan, ToolCategory } from './types';
 
 const PLANNER_SYSTEM_PROMPT = `You are a planning agent for Graft, an AI assistant embedded in Grafana.
@@ -62,7 +63,9 @@ export async function runPlanner(
     userMessage: string,
     context: string,
     enabledCategories: ToolCategory[],
-    conversationDigest = ''
+    conversationDigest = '',
+    directCopilot = false,
+    signal?: AbortSignal,
 ): Promise<AgentPlan> {
     const categoriesStr = enabledCategories.length > 0
         ? enabledCategories.join(', ')
@@ -76,7 +79,7 @@ ${userMessage}
 ${context ? `Current Grafana context:\n${context}` : ''}`;
 
     try {
-        const response = await llm.chatCompletions({
+        const response = await createModelChat(directCopilot, signal)({
             model: llm.Model.BASE,
             messages: [
                 { role: 'system', content: PLANNER_SYSTEM_PROMPT },

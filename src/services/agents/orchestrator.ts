@@ -356,7 +356,8 @@ export async function runOrchestration(
     toolsConfig: ToolsConfig | undefined,
     onUpdate: (update: OrchestrationUpdate) => void,
     nativeResponses = false,
-    readOnly = false
+    readOnly = false,
+    directCopilot = false
 ): Promise<string> {
     const userMessages = messages.filter(m => m.role === 'user');
     const userMessage = userMessages[userMessages.length - 1]?.content ?? '';
@@ -368,7 +369,7 @@ export async function runOrchestration(
     // references (e.g. "it" → the Loki service from an earlier turn). Then sanitise
     // to enforce structural rules in code: split mixed steps and inject a data step
     // for any lone dashboard step so the dashboard agent always has validated queries.
-    const rawPlan: AgentPlan = await runPlanner(userMessage, context, enabledCategories, conversationDigest);
+    const rawPlan: AgentPlan = await runPlanner(userMessage, context, enabledCategories, conversationDigest, directCopilot, signal);
     const plan = sanitisePlan(readOnly ? { ...rawPlan, intent: 'read' } : rawPlan,
         enabledCategories, `${userMessage}\n${conversationDigest}`);
     const tools = plan.intent === 'read' ? filterReadOnlyTools(allTools) : allTools;
@@ -520,7 +521,7 @@ export async function runOrchestration(
             `Separate validated queries from untested suggestions. Never claim a dashboard was saved. ` +
             `Validated query findings: ${JSON.stringify(collectedFindings)}`
         : userMessage;
-    const finalContent = await runSynthesiser(synthesisRequest, allResults, modelType);
+    const finalContent = await runSynthesiser(synthesisRequest, allResults, modelType, directCopilot, signal);
     onUpdate({ type: 'final', content: finalContent });
 
     return finalContent;

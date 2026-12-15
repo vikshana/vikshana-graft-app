@@ -91,6 +91,16 @@ Keep Grafana LLM configured for Luna. The planner and synthesizer still use that
 
 Try one read-only evaluation prompt from `docs/assistant-evaluation.md` before you run more. A chat can make multiple model requests. To return to the existing transport, set `nativeResponses: false` and restart Grafana.
 
+### Connect Graft directly to Copilot
+
+Direct mode sends Graft chat requests from its Go backend to Copilot. The planner, tool loops, and final answer use GPT-6-Luna. The mode still uses Grafana LLM for MCP discovery and tool calls. It does not change the provider for built-in Grafana features.
+
+Set `jsonData.directCopilot: true` and `secureJsonData.copilotPat` on the `vikshana-graft-app` entry. If you use provisioning, inject the credential from a secret source such as `$COPILOT_PAT`. Do not put its value in the provisioning file. Direct mode uses the fixed Copilot endpoint. You do not need `GRAFT_RESPONSES_URL` for this mode.
+
+Sign in before using direct mode. Configure Grafana to enforce read-only permissions on the MCP identity. Use a provider account with a budget that fits the pilot. The local readiness endpoint only checks the presence of the credential. It does not call Copilot or test the credential.
+
+Remove the adapter only if no other Grafana features use it. If you restore the adapter mode, set `directCopilot: false` and restore its endpoint configuration.
+
 ## Testing
 
 ```bash
