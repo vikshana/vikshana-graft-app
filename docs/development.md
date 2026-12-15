@@ -79,6 +79,8 @@ Run `node tests/fixtures/mcp-smoke.mjs` to make sure that MCP returns both Victo
 
 In Grafana, search for `VictoriaMetrics`. Make sure that the search returns `VictoriaMetrics Overview` and `VictoriaMetrics Capacity`. `Platform Health` is a comparison dashboard. The fixtures use local Prometheus data. They do not require a VictoriaMetrics instance or a model credential.
 
+To add recent checkout and catalog logs, run `python3 tests/fixtures/seed-logs.py`. Run this again when the logs fall outside the test time range. In Grafana Explore, select `Loki (OTEL-LGTM)`. Run `{service_name="fixture-checkout"} |= "ERROR"` over the last hour. The result includes a payment provider timeout with status `504`.
+
 ## Testing
 
 ```bash
