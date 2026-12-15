@@ -26,6 +26,7 @@ import { contextService, UserContext, DataSourceContext, DashboardContext, Dashb
 import { chatHistoryService } from '../../../services/chatHistory';
 import { truncateMessages } from '../../../services/truncation';
 import { filterTools } from '../../../services/toolFilter';
+import { requireToolApproval } from '../../../services/toolUtils';
 import { runOrchestration } from '../../../services/agents/orchestrator';
 import type { OrchestrationUpdate } from '../../../services/agents/types';
 import type { ToolsConfig } from '../../../types/settings.types';
@@ -704,12 +705,13 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
 
       // Route through the multi-agent orchestrator when MCP tools are available;
       // fall back to the single-agent loop otherwise.
-      if (mcpClient && mcpTools.length > 0) {
+      const chatTools = mcpClient ? requireToolApproval(mcpClient, message => window.confirm(message)) : null;
+      if (chatTools && mcpTools.length > 0) {
         await runOrchestration(
           truncatedMessages,
           context,
           mcpTools,
-          mcpClient,
+          chatTools,
           modelType,
           maxToolIterations,
           controller.signal,
@@ -804,7 +806,7 @@ export const ChatInterface = ({ panelContext, exploreContext, onDismiss, session
           updateAssistantMessage,
           modelType,
           controller.signal,
-          mcpClient,
+          chatTools,
           mcpTools,
           maxToolIterations
         );

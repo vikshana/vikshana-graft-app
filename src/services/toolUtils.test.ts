@@ -1,4 +1,40 @@
-import { limitToolResult, normalizeToolArgs } from './toolUtils';
+import { limitToolResult, normalizeToolArgs, requireToolApproval } from './toolUtils';
+
+describe('requireToolApproval', () => {
+    it('never sends a denied dashboard write and does not prompt again for that turn', async () => {
+        const events: string[] = [];
+        const guarded = requireToolApproval({ callTool: async request => events.push(request.name) }, message => {
+            events.push(message);
+            return false;
+        });
+        const write = { name: 'update_dashboard', arguments: { dashboard: { title: 'Assistant demo', uid: 'demo' } } };
+
+        await expect(guarded.callTool(write)).rejects.toThrow('Grafana tool change was declined');
+        await expect(guarded.callTool(write)).rejects.toThrow('Grafana tool change was declined');
+        await guarded.callTool({ name: 'search_dashboards' });
+        expect(events).toHaveLength(2);
+        expect(events[0]).toContain('Assistant demo');
+        expect(events[0]).toContain('demo');
+        expect(events[1]).toBe('search_dashboards');
+    });
+
+    it('requires a separate decision for each approved write', async () => {
+        const events: string[] = [];
+        const guarded = requireToolApproval({ callTool: async request => events.push(request.name) }, () => {
+            events.push('approved');
+            return true;
+        });
+
+        await guarded.callTool({ name: 'create_folder', arguments: { title: 'Demo' } });
+        await guarded.callTool({ name: 'update_dashboard' });
+        expect(events).toEqual(['approved', 'create_folder', 'approved', 'update_dashboard']);
+    });
+
+    it('does not silently execute an unclassified tool', async () => {
+        const guarded = requireToolApproval({ callTool: async () => 'dispatched' }, () => false);
+        await expect(guarded.callTool({ name: 'delete_dashboard' })).rejects.toThrow('Grafana tool change was declined');
+    });
+});
 
 it('bounds large tool results and identifies omitted content', () => {
     const result = 'x'.repeat(32_000);

@@ -1,3 +1,40 @@
+import { isReadOnlyTool } from './toolFilter';
+
+interface ToolRequest {
+  name: string;
+  arguments?: Record<string, unknown>;
+}
+
+function describeChange({ name, arguments: args }: ToolRequest): string {
+  const dashboard = args?.dashboard as { title?: string; uid?: string; spec?: { title?: string } } | undefined;
+  const title = dashboard?.title ?? dashboard?.spec?.title ?? args?.title;
+  const uid = dashboard?.uid ?? args?.uid;
+  const folderUid = args?.folderUid;
+  const fields = Object.entries({ Title: title, UID: uid, 'Folder UID': folderUid })
+    .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0)
+    .map(([label, value]) => `\n${label}: ${JSON.stringify(value.slice(0, 120))}`)
+    .join('');
+  return `Allow this Grafana tool to change data?\nTool: ${JSON.stringify(name)}${fields}`;
+}
+
+export function requireToolApproval<T>(
+  client: { callTool: (request: ToolRequest) => Promise<T> },
+  confirm: (message: string) => boolean,
+): typeof client {
+  let declined = false;
+  return {
+    async callTool(request) {
+      if (!isReadOnlyTool(request.name)) {
+        if (declined || !confirm(describeChange(request))) {
+          declined = true;
+          throw new Error('Grafana tool change was declined');
+        }
+      }
+      return client.callTool(request);
+    },
+  };
+}
+
 const TOOL_RESULT_CHAR_LIMIT = 16_000;
 
 export function limitToolResult(result: string): string {
